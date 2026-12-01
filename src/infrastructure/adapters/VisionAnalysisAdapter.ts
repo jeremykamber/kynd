@@ -5,7 +5,7 @@ import type { PersonaResponse } from "@/domain/entities/PersonaResponse";
 import { sanitizeJourneyAnchors } from "@/domain/entities/StageJourney";
 import type { SimulationFrame } from "@/domain/entities/SimulationFrame";
 import { parseArtifactProfile, type ArtifactProfile } from "@/domain/entities/ArtifactProfile";
-import { LlmServiceImpl } from "./LlmServiceImpl";
+import { LlmRuntime } from "./LlmRuntime";
 import { streamObject } from "ai";
 import { AnalysisLogger } from "@/infrastructure/AnalysisLogger";
 
@@ -150,7 +150,7 @@ RULES:
 }
 
 /**
- * Artifact-analysis sub-adapter behind LlmServiceImpl. Runs the two-stage
+ * Artifact-analysis sub-adapter behind LlmRuntime. Runs the two-stage
  * think-aloud pipeline — a persona reacts to the screenshot (visceral
  * monologue), then the same text is mapped to a PersonaResponse — plus cohort
  * synthesis across all transcripts. Prompts come from the exported
@@ -160,7 +160,7 @@ RULES:
  * the LLM adapter, not a port implementation.
  */
 export class VisionAnalysisAdapter {
-    constructor(private llmService: LlmServiceImpl) {}
+    constructor(private llm: LlmRuntime) {}
 
     /**
      * Reads the artifact once, before any persona. Extracts only what the
@@ -210,7 +210,7 @@ RULES:
         let lastError: Error | null = null;
         for (let attempt = 0; attempt < 2; attempt++) {
             try {
-                const raw = await this.llmService.createChatCompletion(
+                const raw = await this.llm.createChatCompletion(
                     [
                         { role: "system", content: system },
                         { role: "user", content: content as never },
@@ -218,7 +218,7 @@ RULES:
                     {
                         temperature: 0.1,
                         max_tokens: options.tokenLimit ?? 2000,
-                        model: isDocument ? this.llmService.textModel : this.llmService.visionModel,
+                        role: isDocument ? "text" : "vision",
                         purpose: "Artifact Profile",
                         runId: options.runId,
                     },
@@ -293,7 +293,7 @@ RULES:
 
             try {
                 const text = await Promise.race([
-                    this.llmService.createChatCompletion(
+                    this.llm.createChatCompletion(
                         [
                             {
                                 role: "system",
@@ -314,7 +314,7 @@ RULES:
                             max_tokens: tokenLimit,
                             // A document is read by the text model; only a
                             // visual artifact needs the vision model.
-                            model: isDocument ? this.llmService.textModel : this.llmService.visionModel,
+                            role: isDocument ? "text" : "vision",
                             purpose: `Visceral Monologue — ${persona.name}`,
                             runId: options.runId,
                         }
@@ -400,7 +400,7 @@ RULES:
                 // extraction its own floor instead of inheriting the cap.
                 const outputTokenBudget = Math.max(tokenLimit, EXTRACTION_MIN_OUTPUT_TOKENS);
                 const streamResult = streamObject({
-                    model: this.llmService.provider.chat(this.llmService.textModel),
+                    model: this.llm.chatModel("text"),
                     schema: PersonaResponseSchema,
                     schemaName: "PersonaResponse",
                     schemaDescription: "A third-person qualitative analysis of a persona's think-aloud session across five cognitive stages.",

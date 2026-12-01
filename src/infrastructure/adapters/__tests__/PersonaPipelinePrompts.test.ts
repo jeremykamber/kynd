@@ -5,7 +5,7 @@ import {
   buildVisceralMonologueSystemPrompt,
   buildPersonaExtractionSystemPrompt,
 } from '../VisionAnalysisAdapter'
-import { LlmServiceImpl } from '../LlmServiceImpl'
+import type { LlmRuntime } from '../LlmRuntime'
 import { PersonaResponseSchema } from '@/domain/entities/PersonaResponse'
 import type { Persona } from '@/domain/entities/Persona'
 
@@ -153,11 +153,9 @@ describe('VisionAnalysisAdapter Observer-Actor pipeline wiring', () => {
       object: Promise.resolve(validResponse),
     } as never)
     adapter = new VisionAnalysisAdapter({
-      visionModel: 'qwen-vl-test',
-      textModel: 'deepseek-test',
-      provider: { chat: vi.fn().mockReturnValue({}) },
+      chatModel: vi.fn().mockReturnValue({}),
       createChatCompletion,
-    } as unknown as LlmServiceImpl)
+    } as unknown as LlmRuntime)
   })
 
   it('System 1 sends the screenshot ONLY — intake summary/pageHtml never reach the actor', async () => {
@@ -177,7 +175,7 @@ describe('VisionAnalysisAdapter Observer-Actor pipeline wiring', () => {
     expect(wireContent).not.toContain('SECRET_DOM_SUMMARY')
     expect(wireContent).not.toContain('SECRET_HTML')
     expect(wireContent).not.toContain('PAGE FACT SUMMARY')
-    expect(callOptions).toMatchObject({ temperature: 0.7, model: 'qwen-vl-test', runId: 'run1' })
+    expect(callOptions).toMatchObject({ temperature: 0.7, role: 'vision', runId: 'run1' })
   })
 
   it('System 2 extracts from the monologue text via the text model — no image, no summary', async () => {

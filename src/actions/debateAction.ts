@@ -19,7 +19,7 @@ async function runLocally(
   (async () => {
     try {
       const llmService = LlmServiceImpl.createFromEnv("openrouter");
-      const adapter = new DebateAdapter(llmService, new DebatePromptCompiler());
+      const adapter = new DebateAdapter(llmService.runtime, new DebatePromptCompiler());
 
       for await (const event of adapter.executeDebate(proposal, participants, totalRounds)) {
         if (event.type === "debate_end" || event.type === "error") {
@@ -35,6 +35,9 @@ async function runLocally(
     }
   })();
 
+  // SAFETY: createStreamableValue hands back an async iterable of the same
+  // event type; the SDK types it as a generic stream value.
+  // SAFETY: same as above — the SDK types the stream value generically.
   return { streamData: stream.value as unknown as AsyncIterable<DebateStreamEvent> };
 }
 
@@ -89,6 +92,8 @@ async function runRemote(
     }
   })();
 
+  // SAFETY: createStreamableValue hands back an async iterable of the same
+  // event type; the SDK types it as a generic stream value.
   return { streamData: stream.value as unknown as AsyncIterable<DebateStreamEvent> };
 }
 
