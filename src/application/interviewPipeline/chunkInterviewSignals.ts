@@ -1,4 +1,4 @@
-import { ExtractedInterviewSignals, ExtractedSignal } from "./types";
+import { ExtractedInterviewSignals, ExtractedSignal } from "@/domain/dtos/InterviewSignals";
 import { Chunk } from "@/infrastructure/adapters/IdRagStore";
 
 type SignalCategoryKey =

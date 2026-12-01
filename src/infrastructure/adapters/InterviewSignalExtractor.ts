@@ -1,5 +1,5 @@
 import { LlmRuntime } from "./LlmRuntime";
-import { ExtractedInterviewSignals, ExtractedSignal } from "@/application/interviewPipeline/types";
+import { ExtractedInterviewSignals, ExtractedSignal } from "@/domain/dtos/InterviewSignals";
 import { stripCodeFence } from "./llmUtils";
 
 const SYSTEM_PROMPT = `You are analyzing a user interview transcript. Extract observable signals — specific behaviors, goals, pain points, values, and decision patterns mentioned by the interviewee. Do NOT infer personality traits or psychometrics. Only extract what is explicitly stated or clearly implied by the text.`;

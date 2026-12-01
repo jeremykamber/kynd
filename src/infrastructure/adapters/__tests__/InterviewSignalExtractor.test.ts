@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { InterviewSignalExtractor } from "../InterviewSignalExtractor";
-import type { ExtractedInterviewSignals } from "@/application/interviewPipeline/types";
+import type { ExtractedInterviewSignals } from "@/domain/dtos/InterviewSignals";
 
 const validMockResponse: ExtractedInterviewSignals = {
   interviewId: "unused",

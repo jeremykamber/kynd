@@ -57,15 +57,11 @@ infrastructure    Adapters implementing ports (LLM, browser, RAG, storage, loggi
 | `actions` | `application`, `infrastructure` | Business logic |
 | `ui`, `app` | `actions`, `domain` shapes | `infrastructure` directly (exceptions below) |
 
-Three edges above are intent, not enforcement — fix these before citing the table as a rule:
+Two edges above are intent, not enforcement — fix these before citing the table as a rule:
 
 - `ui/stores/{analysis,persona,debate}Store.ts` import `infrastructure/services/indexedDBStorage`.
 - `src/app/api/report/route.ts`, the synchronous public report endpoint, builds
   `RemotePlaywrightAdapter`, `LlmServiceImpl`, and `AnalysisLogger` itself.
-- `infrastructure` imports `application/interviewPipeline` for real: `ngramUtils` at runtime and
-  `ExtractedInterviewSignals` as a type. `domain/ports/LlmServicePort.ts` imports that same type,
-  so this inversion runs both ways; the pipeline's shared types and n-gram helpers belong inward,
-  in `domain` or `lib`.
 
 A port's *implementation* lives in `infrastructure`; the port itself is declared in `domain`.
 

@@ -3,7 +3,7 @@ import type {
   PooledDistributionSummary,
   SampledPersonaSignal,
   WeightedItem,
-} from './types';
+} from "@/domain/dtos/InterviewSignals";
 
 /**
  * Raised by `samplePersonas` when the pooled distribution cannot supply the

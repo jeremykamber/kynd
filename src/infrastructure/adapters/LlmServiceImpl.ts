@@ -13,7 +13,7 @@ import type { ArtifactSynthesis } from "@/domain/entities/ArtifactSynthesis";
 import type { ArtifactFraming, ArtifactIntake } from "@/domain/entities/ArtifactIntake";
 import type { ArtifactProfile } from "@/domain/entities/ArtifactProfile";
 import type { SynthesisDraft, SynthesisPlan } from "@/domain/entities/SynthesisPlan";
-import { ExtractedInterviewSignals } from "@/application/interviewPipeline/types";
+import { ExtractedInterviewSignals } from "@/domain/dtos/InterviewSignals";
 import type { ResearchPersonaConfig, StrategyPersonaConfig, ClusterPersonaConfig } from "@/domain/dtos/PersonaGenerationConfig";
 
 /**
