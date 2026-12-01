@@ -1,0 +1,79 @@
+import { describe, it, expect, vi } from 'vitest'
+import { OpenAiLlmRuntime } from '../LlmRuntime'
+
+/**
+ * The transport owns the role → model table, so these tests pin that table.
+ * They capture the request the runtime builds; nothing leaves the process.
+ */
+function makeRuntime(models: { text: string; smallText: string; strategyProfile: string; vision: string; scout: string; extraction: string }, baseURL = 'https://openrouter.ai/api/v1') {
+  const sent: Record<string, unknown>[] = []
+  const client = {
+    baseURL,
+    chat: {
+      completions: {
+        create: vi.fn(async (params: Record<string, unknown>) => {
+          sent.push(params)
+          return { choices: [{ message: { content: 'ok' } }] }
+        }),
+      },
+    },
+  }
+  const provider = Object.assign(vi.fn(), { chat: vi.fn() })
+  const runtime = new OpenAiLlmRuntime(client as never, provider as never, models)
+  return { runtime, sent }
+}
+
+const MODELS = {
+  text: 'text-model',
+  smallText: 'small-model',
+  strategyProfile: 'strategy-model',
+  vision: 'vision-model',
+  scout: 'scout-model',
+  extraction: 'extraction-model',
+}
+
+describe('OpenAiLlmRuntime model roles', () => {
+  it('resolves each role to its configured model ID', async () => {
+    const { runtime, sent } = makeRuntime(MODELS)
+    const messages = [{ role: 'user', content: 'hi' }]
+
+    await runtime.createChatCompletion(messages, { role: 'smallText' })
+    await runtime.createChatCompletion(messages, { role: 'strategyProfile' })
+    await runtime.createChatCompletion(messages, { role: 'vision' })
+    await runtime.createChatCompletion(messages, { role: 'extraction' })
+
+    expect(sent.map((params) => params.model)).toEqual([
+      'small-model',
+      'strategy-model',
+      'vision-model',
+      'extraction-model',
+    ])
+  })
+
+  it('defaults an unspecified role to the text model', async () => {
+    const { runtime, sent } = makeRuntime(MODELS)
+
+    await runtime.createChatCompletion([{ role: 'user', content: 'hi' }])
+
+    expect(sent[0].model).toBe('text-model')
+  })
+
+  it('routes the reasoning role to the pro model on OpenRouter only', async () => {
+    const openRouter = makeRuntime(MODELS)
+    await openRouter.runtime.createChatCompletion([{ role: 'user', content: 'hi' }], { role: 'reasoning' })
+    expect(openRouter.sent[0].model).toBe('deepseek/deepseek-v4-pro')
+
+    // A local endpoint has no pro model, so the role falls back to the text model.
+    const local = makeRuntime(MODELS, 'http://localhost:11434/v1')
+    await local.runtime.createChatCompletion([{ role: 'user', content: 'hi' }], { role: 'reasoning' })
+    expect(local.sent[0].model).toBe('text-model')
+  })
+
+  it('does not accept a model ID from callers', async () => {
+    const { runtime } = makeRuntime(MODELS)
+
+    // The option object has no `model` field; TypeScript rejects it.
+    // @ts-expect-error callers name a role, never an ID
+    await runtime.createChatCompletion([{ role: 'user', content: 'hi' }], { model: 'anything' })
+  })
+})

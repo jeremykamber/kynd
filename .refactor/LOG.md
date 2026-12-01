@@ -43,7 +43,9 @@ principle behind it, what was verified, and what remains uncertain.
   primitive into a role-based transport module also shrinks the façade and hides the policy, so it
   won. For the shapes: keeping `types.ts` in `application` and re-exporting it from `domain` would
   have hidden the inversion instead of fixing it; moving the file fixes the direction.
-- **Verified:** `bun run test` 105 files / 713 tests passed; `bun run release` passed (next build +
+- **Verified:** `bun run test` 105 files / 713 tests passed, plus a new
+  `LlmRuntime.test.ts` (4 tests) that pins the role -> model table the old adapter tests used to
+  assert; `bun run release` passed (next build +
   vitest). `tsc --noEmit` clean. `depcruise src` went from 16 warnings to 9, and the circular
   warnings are gone.
 - **Doubts / trade-offs:** `HtmlSummarizer` used to log the resolved model ID with its request; it
