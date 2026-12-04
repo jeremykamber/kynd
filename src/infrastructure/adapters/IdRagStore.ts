@@ -13,7 +13,7 @@
  * `formatRetrievedContext`, typically via IdRagService.
  */
 import { Persona } from "@/domain/entities/Persona";
-import { ngramFingerprint, cosineSimilarity } from "@/application/interviewPipeline/ngramUtils";
+import { ngramFingerprint, cosineSimilarity } from "@/lib/ngramUtils";
 
 export interface Chunk {
   id: string;

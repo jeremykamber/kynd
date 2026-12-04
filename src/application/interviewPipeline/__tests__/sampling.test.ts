@@ -4,7 +4,7 @@ import type {
   PooledDistributionSummary,
   SampledPersonaSignal,
   WeightedItem,
-} from "../types";
+} from "@/domain/dtos/InterviewSignals";
 
 function createDistribution(
   overrides: Partial<PooledDistributionSummary> = {},

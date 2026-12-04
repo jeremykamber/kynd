@@ -1,5 +1,5 @@
-import { LlmServiceImpl } from "./LlmServiceImpl";
-import { ExtractedInterviewSignals, ExtractedSignal } from "@/application/interviewPipeline/types";
+import { LlmRuntime } from "./LlmRuntime";
+import { ExtractedInterviewSignals, ExtractedSignal } from "@/domain/dtos/InterviewSignals";
 import { stripCodeFence } from "./llmUtils";
 
 const SYSTEM_PROMPT = `You are analyzing a user interview transcript. Extract observable signals — specific behaviors, goals, pain points, values, and decision patterns mentioned by the interviewee. Do NOT infer personality traits or psychometrics. Only extract what is explicitly stated or clearly implied by the text.`;
@@ -8,11 +8,11 @@ const SYSTEM_PROMPT = `You are analyzing a user interview transcript. Extract ob
  * Extracts observable signals (behaviors, goals, pains, values, decision
  * patterns) from a raw interview transcript in one LLM call; never infers
  * psychometric traits. Output is validated against ExtractedInterviewSignals
- * here, and the completion goes to LlmServiceImpl. Internal to the LLM adapter,
+ * here, and the completion goes to LlmRuntime. Internal to the LLM adapter,
  * not a port implementation.
  */
 export class InterviewSignalExtractor {
-  constructor(private llmService: LlmServiceImpl) {}
+  constructor(private llm: LlmRuntime) {}
 
   /**
    * Extracts structured signals from an interview transcript.
@@ -21,7 +21,7 @@ export class InterviewSignalExtractor {
   async extract(transcript: string, interviewId: string): Promise<ExtractedInterviewSignals> {
     const userPrompt = this.buildPrompt(transcript, interviewId);
 
-    const content = await this.llmService.createChatCompletion(
+    const content = await this.llm.createChatCompletion(
       [
         { role: "system", content: SYSTEM_PROMPT },
         { role: "user", content: userPrompt },

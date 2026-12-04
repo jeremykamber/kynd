@@ -33,7 +33,7 @@ import { GeneratePersonasUseCase } from '../GeneratePersonasUseCase';
 import { IdRagStore } from '@/infrastructure/adapters/IdRagStore';
 import { InsufficientSignalError } from '@/application/interviewPipeline/sampling';
 import type { Persona } from '@/domain/entities/Persona';
-import type { ExtractedInterviewSignals } from '@/application/interviewPipeline/types';
+import type { ExtractedInterviewSignals } from '@/domain/dtos/InterviewSignals';
 
 // ---- Fixtures ----
 

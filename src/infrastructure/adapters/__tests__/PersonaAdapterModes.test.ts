@@ -1,6 +1,6 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { PersonaAdapter } from "../PersonaAdapter";
-import type { LlmServiceImpl } from "../LlmServiceImpl";
+import type { LlmRuntime } from "../LlmRuntime";
 import { GENDERLESS_NAMES } from "@/data/genderless_names";
 
 // Research/strategy generation uses schema-enforced structured output
@@ -13,8 +13,8 @@ vi.mock("ai", () => ({
 
 function createMockLlmService(): any {
   return {
-    smallTextModel: "test-model",
-    provider: { chat: vi.fn() }, // provider.chat() → Chat Completions endpoint
+    chatModel: vi.fn(), // chat-completions endpoint
+    responsesModel: vi.fn(),
     createChatCompletion: vi.fn(),
     createChatCompletionStream: vi.fn(),
   };

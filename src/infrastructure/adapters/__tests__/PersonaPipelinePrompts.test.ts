@@ -5,7 +5,7 @@ import {
   buildVisceralMonologueSystemPrompt,
   buildPersonaExtractionSystemPrompt,
 } from '../VisionAnalysisAdapter'
-import { LlmServiceImpl } from '../LlmServiceImpl'
+import type { LlmRuntime } from '../LlmRuntime'
 import { PersonaResponseSchema } from '@/domain/entities/PersonaResponse'
 import type { Persona } from '@/domain/entities/Persona'
 
@@ -86,15 +86,24 @@ describe('buildPersonaExtractionSystemPrompt (System 2 — Anthropologist)', () 
     expect(prompt).toContain('"""ugh this pricing table is a maze"""')
   })
 
-  it('enforces third person, the blocked-stage state machine, canonical stage order, complete-sentence quotes, and first-person user questions', () => {
+  it('enforces third person, the sparse journey, canonical stage order, complete-sentence quotes, and first-person user questions', () => {
     const prompt = buildPersonaExtractionSystemPrompt(makePersona(), 'monologue', 'rq', { kind: 'site', name: 'Jobright' })
     expect(prompt).toContain('Write strictly in the THIRD PERSON')
-    expect(prompt).toContain('every LATER stage is "not reached"')
-    expect(prompt).toContain('"Not reached — abandoned at <earlier stage>."')
+    expect(prompt).toContain('The journey contains only the stages the persona actually reached')
+    expect(prompt).toContain('Omit every later stage')
+    expect(prompt).toContain('A journey shorter than five stages that ends "succeeded" is invalid')
     expect(prompt).toContain('(interpretation, understanding, belief, motivation, action)')
     expect(prompt).toContain('COMPLETE sentences copied from the transcript')
     expect(prompt).toContain('questions THE USER was left asking')
     expect(prompt).toContain('named "Jobright"')
+  })
+
+  it('applies the house writing style to report prose', () => {
+    const prompt = buildPersonaExtractionSystemPrompt(makePersona(), 'monologue', 'rq')
+    expect(prompt).toContain('WRITING STYLE (applies to every prose field)')
+    expect(prompt).toContain('Do not use em dashes')
+    expect(prompt).toContain('Do not give recommendations')
+    expect(prompt).toContain('Write in the third person about the personas')
   })
 
   it('names a document as a document, not a site', () => {
@@ -153,11 +162,9 @@ describe('VisionAnalysisAdapter Observer-Actor pipeline wiring', () => {
       object: Promise.resolve(validResponse),
     } as never)
     adapter = new VisionAnalysisAdapter({
-      visionModel: 'qwen-vl-test',
-      textModel: 'deepseek-test',
-      provider: { chat: vi.fn().mockReturnValue({}) },
+      chatModel: vi.fn().mockReturnValue({}),
       createChatCompletion,
-    } as unknown as LlmServiceImpl)
+    } as unknown as LlmRuntime)
   })
 
   it('System 1 sends the screenshot ONLY — intake summary/pageHtml never reach the actor', async () => {
@@ -177,7 +184,7 @@ describe('VisionAnalysisAdapter Observer-Actor pipeline wiring', () => {
     expect(wireContent).not.toContain('SECRET_DOM_SUMMARY')
     expect(wireContent).not.toContain('SECRET_HTML')
     expect(wireContent).not.toContain('PAGE FACT SUMMARY')
-    expect(callOptions).toMatchObject({ temperature: 0.7, model: 'qwen-vl-test', runId: 'run1' })
+    expect(callOptions).toMatchObject({ temperature: 0.7, role: 'vision', runId: 'run1' })
   })
 
   it('System 2 extracts from the monologue text via the text model — no image, no summary', async () => {

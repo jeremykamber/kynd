@@ -3,7 +3,7 @@ import type { Persona } from "@/domain/entities/Persona";
 import type { ExtractedClaim, ClaimSupport } from "@/domain/entities/PersonaClaim";
 import type { SynthesisDraft, SynthesisPlan } from "@/domain/entities/SynthesisPlan";
 import { AnalysisLogger } from "@/infrastructure/AnalysisLogger";
-import type { LlmServiceImpl } from "./LlmServiceImpl";
+import type { LlmRuntime } from "./LlmRuntime";
 import type { ArtifactSynthesis } from "@/domain/entities/ArtifactSynthesis";
 import { isCompletedPersonaResponse } from "@/domain/entities/PersonaResponse";
 import type { PersonaResponse } from "@/domain/entities/PersonaResponse";
@@ -255,17 +255,15 @@ Write in English.`;
  * the use cases own ordering, retries, and every decision about what counts.
  */
 export class ClaimLedgerAdapter {
-  constructor(private readonly llmService: LlmServiceImpl) {}
+  constructor(private readonly llm: LlmRuntime) {}
 
   private async callJson(prompt: string, purpose: string, timeoutMs: number, runId?: string): Promise<unknown> {
     const content = await Promise.race([
-      this.llmService.createChatCompletion(
+      this.llm.createChatCompletion(
         [{ role: "user", content: prompt }],
         {
           temperature: 0.2,
-          model: this.llmService.client?.baseURL?.includes("openrouter")
-            ? "deepseek/deepseek-v4-pro"
-            : this.llmService.textModel,
+          role: "reasoning",
           response_format: { type: "json_object" },
           purpose,
           runId,

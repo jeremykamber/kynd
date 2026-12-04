@@ -1,15 +1,14 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { PersonaAdapter } from '../PersonaAdapter'
-import { LlmServiceImpl } from '../LlmServiceImpl'
+import type { LlmRuntime } from '../LlmRuntime'
 import { Persona } from '@/domain/entities/Persona'
 
 describe('PersonaAdapter', () => {
   let adapter: PersonaAdapter
   let mockLlm: {
     createChatCompletion: ReturnType<typeof vi.fn>
-    smallTextModel: string
-    provider: ReturnType<typeof vi.fn>
-    textModel: string
+    chatModel: ReturnType<typeof vi.fn>
+    responsesModel: ReturnType<typeof vi.fn>
   }
 
   const mockReferencePersona: Persona = {
@@ -38,11 +37,10 @@ describe('PersonaAdapter', () => {
   beforeEach(() => {
     mockLlm = {
       createChatCompletion: vi.fn(),
-      smallTextModel: 'test-model',
-      provider: vi.fn(),
-      textModel: 'test-model',
+      chatModel: vi.fn(() => ({})),
+      responsesModel: vi.fn(() => ({})),
     }
-    adapter = new PersonaAdapter(mockLlm as unknown as LlmServiceImpl)
+    adapter = new PersonaAdapter(mockLlm as unknown as LlmRuntime)
   })
 
   describe('generateInitialPersonas decision roles', () => {

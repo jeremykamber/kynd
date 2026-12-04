@@ -3,7 +3,7 @@ import { PricingAnalysis } from "../entities/PricingAnalysis";
 import { PersonaResponse } from "../entities/PersonaResponse";
 import { ArtifactSynthesis } from "../entities/ArtifactSynthesis";
 import { ArtifactFraming, ArtifactIntake } from "../entities/ArtifactIntake";
-import { ExtractedInterviewSignals } from "@/application/interviewPipeline/types";
+import { ExtractedInterviewSignals } from "@/domain/dtos/InterviewSignals";
 import type { ResearchPersonaConfig, StrategyPersonaConfig, ClusterPersonaConfig } from "../dtos/PersonaGenerationConfig";
 import type { ExtractedClaim, ClaimSupport } from "../entities/PersonaClaim";
 import type { SynthesisDraft, SynthesisPlan } from "../entities/SynthesisPlan";
