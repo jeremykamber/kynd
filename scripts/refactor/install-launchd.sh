@@ -31,6 +31,7 @@ RUNNER="$REPO_ROOT/scripts/refactor/run.sh"
 HOUR="${REFACTOR_LAUNCH_HOUR:-3}"
 MINUTE="${REFACTOR_LAUNCH_MINUTE:-17}"
 INTERVAL="${REFACTOR_INTERVAL_HOURS:-72}"
+SYNC_DEV="${REFACTOR_SYNC_DEV:-1}"
 
 status() {
   if launchctl print "$DOMAIN/$LABEL" >/dev/null 2>&1; then
@@ -83,6 +84,8 @@ cat > "$PLIST" <<PLIST
     <string>$HOME/.bun/bin:$HOME/.local/bin:/opt/homebrew/bin:/usr/local/bin:/usr/bin:/bin:/usr/sbin:/sbin</string>
     <key>REFACTOR_INTERVAL_HOURS</key>
     <string>$INTERVAL</string>
+    <key>REFACTOR_SYNC_DEV</key>
+    <string>$SYNC_DEV</string>
     <key>HOME</key>
     <string>$HOME</string>
   </dict>
