@@ -1,8 +1,12 @@
 # Automated refactor steward
 
 A launchd job runs a refactoring pass on Kynd about every three days. It works in a throwaway
-worktree branched from the latest `origin/dev`, verifies itself, and opens a pull request. It never
-merges and never touches the checkout a human works in. It never adds features.
+worktree branched from the latest `origin/dev`, verifies itself, and opens a pull request into
+`dev`. It never merges and never touches the checkout a human works in. It never adds features.
+
+Its one push to a shared branch is a fast-forward of `dev` up to `main` when `dev` has fallen
+behind, described under [Why the base branch is a hard rule](#why-the-base-branch-is-a-hard-rule).
+That push carries no new content.
 
 The goal is one thing: **less complexity**. The steward reduces dependencies and obscurity so the
 code is easier to change. It does not chase metrics, formatting, or comment volume.
@@ -73,15 +77,58 @@ the harness clears its attempt stamp so the next daily fire retries instead of w
 
 `run.sh` exits before starting Pi when any of these is true:
 
+0. `origin/dev` is behind `origin/main`. A run based on a stale `dev` rebuilds work that already
+   landed on `main`.
 1. The last attempt is younger than the interval.
-2. A steward PR is already open.
+2. An open refactor PR exists.
 3. `origin/dev` has no commits since the last recorded run.
 4. Another run holds the lock.
 
-Checks 1 and 3 cost one `git fetch` and one `git log`. Check 2 costs one `gh pr list`.
+Checks 0, 1 and 3 cost one `git fetch` and one `git log`. Check 2 costs one `gh pr list`.
 
 The agent can also decide to stop. If the diff is docs-only, formatting-only, or offers no honest
 target, it reports `no-op`, makes no commit, and no PR is opened.
+
+## Why the base branch is a hard rule
+
+Every run branches from `origin/dev` and every PR targets `dev`. `main` is promoted from `dev` by
+a human; the steward never targets it.
+
+This is not a preference. It once went wrong: a run's gate failed, the branch was left behind, and
+the PR was opened into `main` by hand. `dev` then lacked that work, and the next run branched from
+the stale `dev` and rebuilt the same seam, unaware that the earlier run's log entry already
+recorded the decision. The two PRs fought over the same modules.
+
+Three gates now make that impossible:
+
+| Gate | Behaviour |
+| --- | --- |
+| **dev contains main** | If `origin/main` has commits `origin/dev` lacks, the run fast-forwards `dev` to `main` and continues. The fast-forward is checked with `merge-base`: it runs only when `dev` is a strict ancestor of `main`, so no commit can be lost. A divergent pair always stops before any token is spent, and the missing commits are logged. `REFACTOR_SYNC_DEV=0` turns the fast-forward off and makes the run stop instead. |
+| **PR base is `dev`** | `--base` is one constant, and after creation the run reads the PR's real base back and corrects it if it is not `dev`. |
+| **Any open refactor PR blocks** | The open-PR gate matches every `refactor/*` head and every open PR whose title says refactor, not only this job's own `refactor/auto-*` branches. |
+
+`--force` still runs when `dev` is behind `main`, with a loud warning, because `--force` means a
+human is watching and can check for duplicate work themselves.
+
+The fast-forward is the one push this job makes to a shared branch, and it carries no new content:
+it moves `dev` up to commits a human already merged to `main`. Stopping instead would leave the
+same silent stall that caused the incident, where nothing runs and nobody notices. `dev` still
+gains nothing the job wrote; every refactor commit still arrives through a reviewed PR.
+
+## What is already in flight
+
+`LOG.md` travels on the branch, so an unmerged branch is invisible to the next run. That is
+deliberate while every branch reaches `dev`, and wrong when one is abandoned after a failed gate.
+
+The briefing therefore carries a measured in-flight report, and the prompt tells the agent to read
+it before choosing a target:
+
+- every open pull request, with its base and head branch;
+- every `refactor/auto-*` branch on the remote whose commits are not in `origin/dev`, with its
+  newest `LOG.md` entry so the agent can see what it changed and why.
+
+If the agent's best target would collide with an open PR, or repeat an unmerged steward branch, it
+reports `no-op` and names the branch. It does not rebuild the work.
 
 ## Gates before a PR opens
 
@@ -107,11 +154,13 @@ Nothing is deployed. Merging the PR is your decision.
 | `.refactor/work/state.json` | no | Last processed `dev` SHA, last outcome, last PR URL. Machine-local; the gate reads it. |
 | `.refactor/runs/<stamp>.log` | no | Full transcript of gates, builds, and the agent's final message. |
 | `.refactor/runs/<stamp>-pr-body.md` | no | A copy of the PR description as opened. |
+| `.refactor/work/in-flight.md` | no | The open-PR list and unmerged steward branches read into the briefing. |
 | `.refactor/work/` | no | Generated briefing, metrics, raw diff, `result.json`, lock. |
 
 `LOG.md` is the part that matters. A refactor without a recorded reason is treated as unfinished.
 Because the log arrives with the PR, an unmerged branch is invisible to the next run by design: the
-steward does not redo or pile up work.
+steward does not redo or pile up work. The in-flight report covers the case the design missed — a
+branch that never merged still appears there, so its work is not silently rebuilt.
 
 ## Commands
 
@@ -144,6 +193,7 @@ Useful knobs (`run.sh`):
 | `REFACTOR_AGENT_TIMEOUT` | `21600` | Seconds before the agent is terminated |
 | `REFACTOR_PUBLISH` | `pr` | `never` pushes the branch only; `merge` merges to `dev` (opt-in) |
 | `REFACTOR_METRICS_COVERAGE` | `1` | `0` skips the coverage run; CRAP then reports complexity only |
+| `REFACTOR_SYNC_DEV` | `1` | `1` fast-forwards `dev` to `main` when `dev` is behind (only ever a fast-forward). `0` stops the run instead. |
 
 ## When a run fails
 

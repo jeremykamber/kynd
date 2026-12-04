@@ -18,6 +18,7 @@ REQUIRED_TOKENS = (
     "{{BASE_SHA}}",
     "{{DIFF_SUMMARY}}",
     "{{PRIOR_LOG}}",
+    "{{IN_FLIGHT_WORK}}",
     "{{METRICS}}",
     "{{BOOK_PSD}}",
     "{{BOOK_FOWLER}}",
@@ -44,6 +45,7 @@ def main() -> None:
     parser.add_argument("--fowler", required=True)
     parser.add_argument("--diff", required=True)
     parser.add_argument("--log", required=True)
+    parser.add_argument("--in-flight", required=True)
     parser.add_argument("--metrics", required=True)
     parser.add_argument("--base", required=True)
     parser.add_argument("--run-date", required=True)
@@ -68,6 +70,7 @@ def main() -> None:
         "{{BASE_SHA}}": args.base,
         "{{DIFF_SUMMARY}}": read(Path(args.diff), "diff summary"),
         "{{PRIOR_LOG}}": read(Path(args.log), "refactor log"),
+        "{{IN_FLIGHT_WORK}}": read(Path(args.in_flight), "in-flight work report"),
         "{{METRICS}}": read(Path(args.metrics), "metrics"),
         "{{BOOK_PSD}}": psd,
         "{{BOOK_FOWLER}}": fowler,
