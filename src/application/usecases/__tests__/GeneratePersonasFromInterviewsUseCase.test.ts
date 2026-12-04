@@ -3,7 +3,7 @@ import { GeneratePersonasFromInterviewsUseCase } from '../GeneratePersonasFromIn
 import { poolSignals } from '@/application/interviewPipeline/pooling';
 import { samplePersonas } from '@/application/interviewPipeline/sampling';
 import { chunkInterviewSignals } from '@/application/interviewPipeline/chunkInterviewSignals';
-import type { PooledDistributionSummary, SampledPersonaSignal, ExtractedInterviewSignals } from '@/application/interviewPipeline/types';
+import type { PooledDistributionSummary, SampledPersonaSignal, ExtractedInterviewSignals } from '@/domain/dtos/InterviewSignals';
 import type { ResearchPersonaConfig } from '@/domain/dtos/PersonaGenerationConfig';
 
 vi.mock('@/application/interviewPipeline/pooling', () => ({ poolSignals: vi.fn() }));

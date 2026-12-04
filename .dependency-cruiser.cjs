@@ -41,6 +41,14 @@ module.exports = {
       to: { path: "^src/infrastructure/" },
     },
     {
+      name: "domain-does-not-know-application",
+      comment:
+        "a port may only name domain types; a shape the port returns belongs in domain.",
+      severity: "warn",
+      from: { path: "^src/domain" },
+      to: { path: "^src/application/" },
+    },
+    {
       name: "application-is-not-ui",
       comment: "application must not import React, Next, or UI code.",
       severity: "warn",

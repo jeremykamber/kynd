@@ -20,6 +20,7 @@ describe('AnalyzeArtifactUseCase title generation', () => {
     mockIntake = { intake: vi.fn().mockResolvedValue(intake) }
     mockLlm = {
       generateSimulationTitle: vi.fn().mockResolvedValue('Example title'),
+      extractPersonaClaims: vi.fn().mockResolvedValue([]),
     } as unknown as LlmServicePort
     useCase = new AnalyzeArtifactUseCase(
       mockIntake as unknown as ArtifactIntakePort,
@@ -64,8 +65,9 @@ describe('AnalyzeArtifactUseCase title generation', () => {
   it('does not fail the run when title generation throws (nice-to-have)', async () => {
     vi.mocked(mockLlm.generateSimulationTitle).mockRejectedValue(new Error('model down'))
 
-    await expect(
-      useCase.execute({ type: 'url', url: 'https://example.com' }, [], 'goal', 'question'),
-    ).resolves.toEqual([])
+    const run = await useCase.execute(
+      { type: 'url', url: 'https://example.com' }, [], 'goal', 'question',
+    )
+    expect(run.responses).toEqual([])
   })
 })

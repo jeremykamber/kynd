@@ -20,7 +20,7 @@ export async function POST(req: NextRequest) {
 
       try {
         const llmService = LlmServiceImpl.createFromEnv("openrouter");
-        const adapter = new DebateAdapter(llmService, new DebatePromptCompiler());
+        const adapter = new DebateAdapter(llmService.runtime, new DebatePromptCompiler());
 
         for await (const event of adapter.executeDebate(
           proposal,

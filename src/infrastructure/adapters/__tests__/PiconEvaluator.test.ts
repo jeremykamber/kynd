@@ -28,7 +28,7 @@ describe("PiconEvaluator", () => {
     const mockLlm = {
       createChatCompletion: vi.fn().mockResolvedValue("I work in product management at a B2B SaaS company."),
     };
-    const evaluator = new PiconEvaluator(mockLlm as any);
+    const evaluator = new PiconEvaluator(mockLlm as unknown as LlmRuntime);
     const turns = await evaluator.runInterrogation(basePersona);
 
     expect(turns.length).toBeGreaterThanOrEqual(5);

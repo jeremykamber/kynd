@@ -1,20 +1,15 @@
 import { describe, it, expect, vi } from 'vitest'
 import { LlmServiceImpl } from '../LlmServiceImpl'
+import type { LlmRuntime } from '../LlmRuntime'
 import { Persona } from '@/domain/entities/Persona'
 
 function makeService(): LlmServiceImpl {
-  return new LlmServiceImpl(
-    {} as any,
-    {} as any,
-    {
-      text: 'text-model',
-      smallText: 'small-model',
-      strategyProfile: 'strategy-model',
-      vision: 'vision-model',
-      scout: 'scout-model',
-      extraction: 'extraction-model',
-    },
-  )
+  return new LlmServiceImpl({
+    createChatCompletion: vi.fn(),
+    createChatCompletionStream: vi.fn(),
+    chatModel: vi.fn(),
+    responsesModel: vi.fn(),
+  } as unknown as LlmRuntime)
 }
 
 const samplePersona: Persona = {
@@ -56,7 +51,7 @@ describe('LlmServiceImpl title generation', () => {
     // Uses the vision model so it can see the artifact
     expect(spy).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ model: 'vision-model', purpose: 'simulation-title' }),
+      expect.objectContaining({ role: 'vision', purpose: 'simulation-title' }),
     )
   })
 
@@ -67,10 +62,10 @@ describe('LlmServiceImpl title generation', () => {
     await llm.generateSimulationTitle({ screenshotBase64: 'abc123' })
 
     const messages = spy.mock.calls[0][0]
-    const content = messages[1].content as any[]
+    const content = messages[1].content as { type: string; image_url?: { url: string } }[]
     const imagePart = content.find((part) => part.type === 'image_url')
     expect(imagePart).toBeTruthy()
-    expect((imagePart as any).image_url.url).toBe('data:image/png;base64,abc123')
+    expect(imagePart?.image_url?.url).toBe('data:image/png;base64,abc123')
   })
 
   it('generateSimulationTitle omits the image part when there is no screenshot', async () => {
@@ -80,7 +75,7 @@ describe('LlmServiceImpl title generation', () => {
     await llm.generateSimulationTitle({ businessGoal: 'goal' })
 
     const messages = spy.mock.calls[0][0]
-    const content = messages[1].content as any[]
+    const content = messages[1].content as { type: string }[]
     expect(content.some((part) => part.type === 'image_url')).toBe(false)
   })
 
@@ -101,7 +96,7 @@ describe('LlmServiceImpl title generation', () => {
     expect(title).toBe('B2B SaaS founders')
     expect(spy).toHaveBeenCalledWith(
       expect.anything(),
-      expect.objectContaining({ model: 'small-model', purpose: 'batch-title' }),
+      expect.objectContaining({ role: 'smallText', purpose: 'batch-title' }),
     )
   })
 

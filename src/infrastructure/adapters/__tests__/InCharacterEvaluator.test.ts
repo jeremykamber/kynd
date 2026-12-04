@@ -54,7 +54,7 @@ describe("InCharacterEvaluator", () => {
     const mockLlm = {
       createChatCompletion: vi.fn().mockResolvedValue("I believe in trying new things when they solve real problems."),
     };
-    const evaluator = new InCharacterEvaluator(mockLlm as any);
+    const evaluator = new InCharacterEvaluator(mockLlm as unknown as LlmRuntime);
     const transcript = await evaluator.runInterview(basePersona);
 
     expect(transcript).toContain("Q:");
@@ -63,7 +63,7 @@ describe("InCharacterEvaluator", () => {
   });
 
   it("parses expert trait scores from text", () => {
-    const evaluator = new InCharacterEvaluator({} as any);
+    const evaluator = new InCharacterEvaluator({} as unknown as LlmRuntime);
     const text = `Openness: 72/100\nConscientiousness: 80/100\nExtraversion: 35/100\nAgreeableness: 60/100\nNeuroticism: 55/100`;
     const scores = evaluator["parseExpertScores"](text);
 

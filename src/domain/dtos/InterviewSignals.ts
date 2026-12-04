@@ -1,6 +1,9 @@
 /**
- * Application-layer types for the interview → persona pipeline.
- * Pure data: no behavior.
+ * Data shapes of the interview → persona pipeline: what one transcript yields,
+ * what the pool aggregates, and what sampling draws. Pure data, no behavior.
+ *
+ * These live in `domain` because `LlmServicePort.extractInterviewSignals`
+ * returns `ExtractedInterviewSignals`: a port may only name domain types.
  */
 
 export interface ExtractedSignal {

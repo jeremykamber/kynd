@@ -3,8 +3,8 @@ import type {
   ExtractedInterviewSignals,
   ExtractedSignal,
   WeightedItem,
-} from "./types";
-import { ngramFingerprint, cosineSimilarity } from "./ngramUtils";
+} from "@/domain/dtos/InterviewSignals";
+import { ngramFingerprint, cosineSimilarity } from "@/lib/ngramUtils";
 
 interface SignalWithSource extends ExtractedSignal {
   interviewId: string;

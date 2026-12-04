@@ -1,379 +1,91 @@
-import OpenAI from "openai";
-import pLimit from "p-limit";
 import { LlmServicePort, PersonaPhaseCallback, ChatAnalysisContext } from "@/domain/ports/LlmServicePort";
-import { createOpenAI, OpenAIProvider } from "@ai-sdk/openai";
-import type { LlmCompletionOptions, LlmMessages, LlmRuntime } from "./LlmRuntime";
 import { PersonaAdapter } from "./PersonaAdapter";
 import { VisionAnalysisAdapter } from "./VisionAnalysisAdapter";
+import { ClaimLedgerAdapter } from "./ClaimLedgerAdapter";
 import { ChatAdapter } from "./ChatAdapter";
 import { HtmlSummarizer } from "./HtmlSummarizer";
 import { InterviewSignalExtractor } from "./InterviewSignalExtractor";
 import { PsychographicRationalizer } from "./PsychographicRationalizer";
+import { ChatMessage, CompletionOptions, LlmModelOverrides, LlmRuntime, OpenAiLlmRuntime } from "./LlmRuntime";
 import { Persona } from "@/domain/entities/Persona";
 import type { PersonaResponse } from "@/domain/entities/PersonaResponse";
-import type { ArtifactSynthesis, CohortSynthesisContent } from "@/domain/entities/ArtifactSynthesis";
+import type { ArtifactSynthesis } from "@/domain/entities/ArtifactSynthesis";
 import type { ArtifactFraming, ArtifactIntake } from "@/domain/entities/ArtifactIntake";
-import { ExtractedInterviewSignals } from "@/application/interviewPipeline/types";
-import { AnalysisLogger } from "@/infrastructure/AnalysisLogger";
+import type { ArtifactProfile } from "@/domain/entities/ArtifactProfile";
+import type { SynthesisDraft, SynthesisPlan } from "@/domain/entities/SynthesisPlan";
+import { ExtractedInterviewSignals } from "@/domain/dtos/InterviewSignals";
 import type { ResearchPersonaConfig, StrategyPersonaConfig, ClusterPersonaConfig } from "@/domain/dtos/PersonaGenerationConfig";
 
 /**
- * Chat-completions request body. OpenRouter suppresses chain-of-thought with a
- * `reasoning` field the OpenAI SDK does not model, and our option types keep
- * `response_format` looser than the SDK's discriminated union, so the body is
- * declared here and asserted into the SDK's type at the one call site.
- */
-type CompletionRequest = {
-    model: string;
-    messages: LlmMessages;
-    temperature: number;
-    max_tokens?: number;
-    response_format?: { type: "json_object" | "text" };
-    stream?: boolean;
-    reasoning?: { enabled: boolean };
-};
-
-/** Fields OpenRouter adds to a message or a streamed delta beyond the SDK type. */
-type ReasoningFields = {
-    reasoning?: string;
-    reasoning_content?: string;
-    reasoning_details?: { text?: string }[];
-};
-
-function shouldDisableThinkingForModel(model: string): boolean {
-    return model.toLowerCase().includes("qwen");
-}
-
-/**
- * The AI SDK (@ai-sdk/openai) validates provider options against a fixed schema
- * and drops unknown request params, so `reasoning: { enabled: false }` cannot be
- * passed through streamObject. Injecting it at the fetch layer is the only way to
- * disable chain-of-thought on requests the SDK would otherwise build unmodified.
+ * Facade over the LLM transport and the only implementation of LlmServicePort.
  *
- * This wrapper is also the single hook where OpenRouter-only request params can
- * be injected. The persona profile call (provider.chat → /chat/completions) gets
- * throughput-sorted, structured-output-guaranteed routing: OpenRouter's default
- * price-weighted routing sends deepseek to backends with 6x+ latency spread.
- */
-function withReasoningDisabled(
-    baseFetch: typeof fetch,
-    shouldDisable: (model: string) => boolean,
-): typeof fetch {
-    return async (input, init) => {
-        const url =
-            typeof input === "string"
-                ? input
-                : input instanceof URL
-                    ? input.href
-                    : input instanceof Request
-                        ? input.url
-                        : "";
-        if (
-            init?.method === "POST" &&
-            typeof init.body === "string" &&
-            url.includes("/chat/completions")
-        ) {
-            try {
-                const body = JSON.parse(init.body);
-                const model = String(body?.model ?? "");
-                // qwen (analysis) via the global rule; deepseek on chat
-                // completions is the persona profile call — its CoT explodes
-                // on the demanding schema prompt (8k+ reasoning tokens,
-                // 90-400s). Everything else on /responses is untouched.
-                if (shouldDisable(model) || model.includes("deepseek")) {
-                    body.reasoning = { enabled: false };
-                }
-                init = { ...init, body: JSON.stringify(body) };
-            } catch {
-                // Leave non-JSON bodies untouched.
-            }
-        }
-        return baseFetch(input, init);
-    };
-}
-
-/**
- * Facade over an OpenAI-compatible chat-completions provider (OpenRouter by
- * default, or a local Ollama server) and the only implementation of
- * LlmServicePort. It owns the provider client, the model IDs, the shared
- * concurrency limiter and retry policy, and the request-level reasoning
- * suppression hook; every port method either delegates to one of the
- * sub-adapters it constructs — PersonaAdapter, VisionAnalysisAdapter,
- * ChatAdapter, HtmlSummarizer, InterviewSignalExtractor — or runs the raw
- * completion itself.
+ * Provider choice, model IDs, the concurrency limiter, the retry policy and the
+ * reasoning-suppression hook live in {@link LlmRuntime}. This class owns the
+ * port itself: every port method forwards to the sub-adapter that builds that
+ * call's prompts, and the two title helpers below build a prompt and ask the
+ * runtime to run it.
  *
- * Prompt text is not owned here: each sub-adapter builds the messages for its
- * own calls — PersonaAdapter, VisionAnalysisAdapter, HtmlSummarizer, and
- * InterviewSignalExtractor inline; ChatAdapter via ChatPromptCompiler;
- * DebateAdapter via DebatePromptCompiler — and calls back into
- * `createChatCompletion`/`createChatCompletionStream` only to execute them.
- * The two title helpers are the exception: each builds its prompt and calls a
- * completion in the same method. That is why this class is mostly delegation
- * plus the two completion primitives and the retry/logging wrapper — a reader
- * looking for prompt wording should follow the sub-adapter named by the port
- * method.
+ * Prompt text is not owned here. PersonaAdapter, VisionAnalysisAdapter,
+ * ClaimLedgerAdapter, HtmlSummarizer, InterviewSignalExtractor,
+ * PsychographicRationalizer and InCharacterEvaluator assemble the messages for
+ * their own calls — ChatAdapter via ChatPromptCompiler, DebateAdapter via
+ * DebatePromptCompiler — and run them on the runtime. A reader looking for
+ * prompt wording should follow the sub-adapter named by the port method.
  */
-export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
-    public client: OpenAI;
-    public provider: OpenAIProvider;
-    public textModel: string;
-    public smallTextModel: string;
-    /**
-     * Model for the strategy-mode profile call only. Pinned separately because
-     * that call's verbatim-evidence contract is the one place v4.1 regresses —
-     * see {@link OR_STRATEGY_PROFILE_MODEL}.
-     */
-    public strategyProfileModel: string;
-    public visionModel: string;
-    public scoutVisionModel: string;
-    public extractionModel: string;
-    private static requestCount = 0;
-    public static readonly limiter = pLimit(20);
+export class LlmServiceImpl implements LlmServicePort {
+    private readonly llm: LlmRuntime;
 
     private personaAdapter: PersonaAdapter;
     private visionAdapter: VisionAnalysisAdapter;
+    private claimLedgerAdapter: ClaimLedgerAdapter;
     private chatAdapter: ChatAdapter;
     private htmlSummarizer: HtmlSummarizer;
     private interviewSignalExtractor: InterviewSignalExtractor;
 
-    private static readonly OR_TEXT_MODEL = "deepseek/deepseek-v4.1-flash";
-    private static readonly OR_SMALL_TEXT_MODEL = "deepseek/deepseek-v4.1-flash";
-    /**
-     * The strategy-mode profile call stays on the v4 snapshot on purpose. Its
-     * verbatim contract requires every evidence quote to be a word-for-word
-     * fragment of the ICP description — which is often a single line — and
-     * v4.1 answers that by inventing quotes instead of omitting them, burning
-     * all three attempts. v4-flash fabricates on attempt 1 too, but takes the
-     * omit-rather-than-invent nudge on attempt 2. Verified against
-     * `bun scripts/verify-output.ts persona` on a terse and a rich
-     * description; revisit when a v4.1 snapshot honours the omission rule.
-     */
-    private static readonly OR_STRATEGY_PROFILE_MODEL = "deepseek/deepseek-v4-flash-0731";
-    private static readonly OR_VISION_MODEL = "qwen/qwen3.7-flash";
-    private static readonly OR_SCOUT_MODEL = "qwen/qwen3.7-flash";
-    private static readonly OR_EXTRACTION_MODEL = "deepseek/deepseek-v4.1-flash";
+    constructor(llm: LlmRuntime) {
+        this.llm = llm;
 
-    private static readonly OLLAMA_DEFAULT_MODEL = "gemma3:1b-it-qat";
-
-    constructor(
-        client: OpenAI,
-        provider: OpenAIProvider,
-        models: {
-            text: string;
-            smallText: string;
-            strategyProfile: string;
-            vision: string;
-            scout: string;
-            extraction: string;
-        },
-    ) {
-        this.client = client;
-        this.provider = provider;
-        this.textModel = models.text;
-        this.smallTextModel = models.smallText;
-        this.strategyProfileModel = models.strategyProfile;
-        this.visionModel = models.vision;
-        this.scoutVisionModel = models.scout;
-        this.extractionModel = models.extraction;
-
-        this.personaAdapter = new PersonaAdapter(this);
-        this.visionAdapter = new VisionAnalysisAdapter(this);
-        this.chatAdapter = new ChatAdapter(this);
-        this.htmlSummarizer = new HtmlSummarizer(this);
-        this.interviewSignalExtractor = new InterviewSignalExtractor(this);
-    }
-
-    private sleep(ms: number): Promise<void> {
-        return new Promise((resolve) => setTimeout(resolve, ms));
-    }
-
-    public async withRetry<T>(fn: () => Promise<T>, maxRetries = 5): Promise<T> {
-        let lastError: unknown;
-        for (let i = 0; i < maxRetries; i++) {
-            try {
-                return await fn();
-            } catch (error: unknown) {
-                lastError = error;
-                const status = (error as { status?: number }).status;
-                const isRetryable =
-                    status === 429 || (status !== undefined && status >= 500);
-                if (!isRetryable || i === maxRetries - 1) throw error;
-                const waitTime = Math.pow(2, i) * 2000 + Math.random() * 1000;
-                console.warn(
-                    `[LlmService] Retry ${i + 1}/${maxRetries} after ${Math.round(waitTime)}ms (status=${status})`,
-                );
-                await this.sleep(waitTime);
-            }
-        }
-        throw lastError;
+        this.personaAdapter = new PersonaAdapter(this.llm);
+        this.visionAdapter = new VisionAnalysisAdapter(this.llm);
+        this.claimLedgerAdapter = new ClaimLedgerAdapter(this.llm);
+        this.chatAdapter = new ChatAdapter(this.llm);
+        this.htmlSummarizer = new HtmlSummarizer(this.llm);
+        this.interviewSignalExtractor = new InterviewSignalExtractor(this.llm);
     }
 
     /**
-     * Builds an instance from environment variables.
-     *
-     * `provider` selects both the endpoint and the default model IDs:
-     * - "openrouter" reads OPENROUTER_BASE_URL (default
-     *   https://openrouter.ai/api/v1) and OPENROUTER_API_KEY (falling back to
-     *   OPENAI_API_KEY), defaulting the five roles to the OR_* models
-     *   (deepseek for text/small/extraction, qwen for vision/scout).
-     * - "ollama" reads OLLAMA_BASE_URL (default http://localhost:11434/v1) and
-     *   OLLAMA_API_KEY (default "ollama"), defaulting every role to
-     *   gemma3:1b-it-qat.
-     *
-     * `overrides` replaces individual model IDs for the selected provider; any
-     * role left unset keeps that provider's default.
+     * Builds an instance from environment variables; see
+     * {@link OpenAiLlmRuntime.createFromEnv} for the provider, base URL and
+     * default model IDs.
      */
     static createFromEnv(
         provider: "ollama" | "openrouter",
-        overrides?: {
-            text?: string;
-            smallText?: string;
-            strategyProfile?: string;
-            vision?: string;
-            scout?: string;
-            extraction?: string;
-        },
+        overrides?: LlmModelOverrides,
     ): LlmServiceImpl {
-        const baseURL =
-            provider === "ollama"
-                ? process.env.OLLAMA_BASE_URL || "http://localhost:11434/v1"
-                : process.env.OPENROUTER_BASE_URL || "https://openrouter.ai/api/v1";
-
-        const apiKey =
-            provider === "openrouter"
-                ? process.env.OPENROUTER_API_KEY || process.env.OPENAI_API_KEY
-                : process.env.OLLAMA_API_KEY || "ollama";
-
-        const client = new OpenAI({
-            baseURL,
-            apiKey: apiKey as string,
-            dangerouslyAllowBrowser: true,
-            maxRetries: 0,
-        });
-        const providerInstance = createOpenAI({
-            baseURL,
-            apiKey: apiKey as string,
-            fetch: withReasoningDisabled(globalThis.fetch, shouldDisableThinkingForModel),
-        });
-
-        const models =
-            provider === "ollama"
-                ? {
-                    text: overrides?.text || LlmServiceImpl.OLLAMA_DEFAULT_MODEL,
-                    smallText:
-                        overrides?.smallText || LlmServiceImpl.OLLAMA_DEFAULT_MODEL,
-                    strategyProfile:
-                        overrides?.strategyProfile ||
-                        LlmServiceImpl.OLLAMA_DEFAULT_MODEL,
-                    vision: overrides?.vision || LlmServiceImpl.OLLAMA_DEFAULT_MODEL,
-                    scout: overrides?.scout || LlmServiceImpl.OLLAMA_DEFAULT_MODEL,
-                    extraction:
-                        overrides?.extraction || LlmServiceImpl.OLLAMA_DEFAULT_MODEL,
-                }
-                : {
-                    text: overrides?.text || LlmServiceImpl.OR_TEXT_MODEL,
-                    smallText:
-                        overrides?.smallText || LlmServiceImpl.OR_SMALL_TEXT_MODEL,
-                    strategyProfile:
-                        overrides?.strategyProfile ||
-                        LlmServiceImpl.OR_STRATEGY_PROFILE_MODEL,
-                    vision: overrides?.vision || LlmServiceImpl.OR_VISION_MODEL,
-                    scout: overrides?.scout || LlmServiceImpl.OR_SCOUT_MODEL,
-                    extraction:
-                        overrides?.extraction || LlmServiceImpl.OR_EXTRACTION_MODEL,
-                };
-
-        return new LlmServiceImpl(client, providerInstance, models);
+        return new LlmServiceImpl(OpenAiLlmRuntime.createFromEnv(provider, overrides));
     }
 
-    private shouldDisableThinking(model?: string): boolean {
-        const modelToCheck = model || this.textModel;
-        return shouldDisableThinkingForModel(modelToCheck);
+    /**
+     * The transport behind this facade. Adapters that implement a different
+     * port than LlmServicePort — DebateAdapter, InCharacterEvaluator — are
+     * built by the caller that owns their policy, so they receive this
+     * instead of the facade.
+     */
+    get runtime(): LlmRuntime {
+        return this.llm;
     }
 
-    public async createChatCompletion(
-        messages: LlmMessages,
-        options: LlmCompletionOptions,
+    /**
+     * The port's raw-completion entry point. The interview pipeline and the
+     * benchmark scripts build their own prompts, so they bypass the domain
+     * calls; `role` lets them and the title helpers below choose a model
+     * without knowing its ID.
+     */
+    createChatCompletion(
+        messages: ChatMessage[],
+        options: CompletionOptions = {},
     ): Promise<string> {
-        return this.withRetry(async () => {
-            const reqId = ++LlmServiceImpl.requestCount;
-            const purpose = options.purpose || "General";
-            const model = options.model || this.textModel;
-            const log = options.runId ? AnalysisLogger.forRun(options.runId) : null;
-
-            // Log the request with input size estimate
-            const messagesTotalChars = messages
-                ? JSON.stringify(messages).length
-                : 0;
-            log?.info(
-                "LlmServiceImpl",
-                `[Req #${reqId}] [${purpose}] Sending request to ${model}...`,
-                {
-                    messagesLength: messagesTotalChars,
-                    temperature: options.temperature ?? 0.7,
-                    maxTokens: options.max_tokens ?? null,
-                    responseFormat: options.response_format?.type ?? "text",
-                },
-            );
-
-            console.log(
-                `[LlmService] [Req #${reqId}] [${purpose}] Sending request to ${model}... (${messagesTotalChars} chars)`,
-            );
-            const startTime = Date.now();
-
-            const requestParams: CompletionRequest = {
-                model,
-                messages,
-                temperature: options.temperature ?? 0.7,
-                max_tokens: options.max_tokens ?? undefined,
-                response_format: options.response_format,
-            };
-
-            // qwen always; deepseek auto-engages chain-of-thought on
-            // structured/hard prompts (60k+ reasoning chars, 60-420s observed
-            // on cohort synthesis) — never wanted on this method, whose
-            // reasoning-off callers (persona profile, PB&J scaffolds) and
-            // synthesis/compaction callers all want direct answers.
-            if (this.shouldDisableThinking(model) || options.disableReasoning || model.includes("deepseek")) {
-                requestParams.reasoning = { enabled: false };
-            }
-
-            const resp = await LlmServiceImpl.limiter(() =>
-                this.client.chat.completions.create(
-                    requestParams as unknown as OpenAI.Chat.ChatCompletionCreateParamsNonStreaming,
-                ),
-            );
-
-            const responseContent = resp?.choices?.[0]?.message?.content || "";
-            const durationMs = Date.now() - startTime;
-
-            console.log(
-                `[LlmService] [Req #${reqId}] [${purpose}] Completed in ${durationMs}ms. Response: ${responseContent.length} chars.`,
-            );
-
-            log?.info("LlmServiceImpl", `[Req #${reqId}] [${purpose}] Completed`, {
-                durationMs,
-                responseLength: responseContent.length,
-                responsePreview: responseContent.slice(0, 300),
-            });
-
-            // Capture and log reasoning tokens if present (DeepSeek V4 Flash)
-            const message = resp?.choices?.[0]?.message as
-                | (OpenAI.Chat.ChatCompletionMessage & ReasoningFields)
-                | undefined;
-            const reasoning = message?.reasoning || message?.reasoning_content;
-            if (reasoning) {
-                console.log(
-                    `[LlmService] [Req #${reqId}] [${purpose}] Reasoning (${reasoning.length} chars): ${reasoning.slice(0, 300)}...`,
-                );
-                log?.info("LlmServiceImpl", `[Req #${reqId}] Reasoning`, {
-                    length: reasoning.length,
-                    preview: reasoning.slice(0, 500),
-                });
-            }
-
-            return responseContent;
-        });
+        return this.llm.createChatCompletion(messages, options);
     }
 
     /**
@@ -423,12 +135,12 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
             "- Return ONLY the question — no quotes, no prefix, no explanation.",
         ].join("\n");
 
-        const content: OpenAI.Chat.ChatCompletionContentPart[] = [
+        const content = [
             { type: "text", text: `${instruction}\n\n${taskText}` },
             ...(screenshotBase64
                 ? [
                       {
-                          type: "image_url" as const,
+                          type: "image_url",
                           image_url: {
                               url: `data:image/png;base64,${screenshotBase64}`,
                           },
@@ -443,7 +155,7 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
                 { role: "user", content },
             ],
             {
-                model: screenshotBase64 ? this.visionModel : this.textModel,
+                role: screenshotBase64 ? "vision" : "text",
                 temperature: 0.4,
                 max_tokens: 40,
                 purpose: "simulation-title",
@@ -497,7 +209,7 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
                 { role: "user", content: `${instruction}\n\n${sourceLine}\n\nPersonas:\n${summary}` },
             ],
             {
-                model: this.smallTextModel,
+                role: "smallText",
                 temperature: 0.5,
                 max_tokens: 30,
                 purpose: "batch-title",
@@ -506,88 +218,6 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
         );
 
         return raw.replace(/^["'\s]+|["'\s]+$/g, "").slice(0, 60);
-    }
-
-    public async *createChatCompletionStream(
-        messages: OpenAI.Chat.ChatCompletionMessageParam[],
-        options: LlmCompletionOptions,
-    ): AsyncIterable<string> {
-        let reqId = 0;
-        const stream = await this.withRetry(async () => {
-            reqId = ++LlmServiceImpl.requestCount;
-            const purpose = options.purpose || "General";
-            const model = options.model || this.textModel;
-            const log = options.runId ? AnalysisLogger.forRun(options.runId) : null;
-
-            console.log(
-                `[LlmService] [Req #${reqId}] [${purpose}] Starting stream to ${model}...`,
-            );
-            log?.info("LlmServiceImpl", `[Req #${reqId}] [${purpose}] Starting stream`, {
-                model,
-                messagesLength: JSON.stringify(messages).length,
-                temperature: options.temperature ?? 0.7,
-            });
-
-            const requestParams: CompletionRequest = {
-                model,
-                messages,
-                temperature: options.temperature ?? 0.7,
-                max_tokens: options.max_tokens ?? undefined,
-                response_format: options.response_format,
-                stream: true,
-            };
-
-            if (this.shouldDisableThinking(model)) {
-                requestParams.reasoning = { enabled: false };
-            }
-
-            return await this.client.chat.completions.create(
-                requestParams as unknown as OpenAI.Chat.ChatCompletionCreateParamsStreaming,
-            );
-        });
-
-        const chunkStream = stream as unknown as AsyncIterable<OpenAI.Chat.ChatCompletionChunk>;
-        let debugLogged = false;
-        let reasoningAccum = "";
-        let contentStarted = false;
-        let chunkCount = 0;
-        for await (const chunk of chunkStream) {
-            chunkCount++;
-            const delta = chunk.choices[0]?.delta as
-                | (OpenAI.Chat.ChatCompletionChunk.Choice.Delta & ReasoningFields)
-                | undefined;
-            if (!debugLogged && delta && chunk.choices[0]?.finish_reason === null) {
-                console.log(`[LlmService] [Req #${reqId}] FIRST RAW CHUNK:`, JSON.stringify(chunk).slice(0, 500));
-                debugLogged = true;
-            }
-
-            const reasoning =
-                delta?.reasoning_content ||
-                delta?.reasoning ||
-                (delta?.reasoning_details?.[0]?.text) ||
-                (Array.isArray(delta?.reasoning_details) ? delta.reasoning_details.map((r) => r.text || "").join("") : null);
-            if (reasoning) {
-                reasoningAccum += reasoning;
-            }
-            const content = delta?.content;
-            if (content) {
-                if (reasoningAccum && !contentStarted) {
-                    yield `<<REASONING>>${reasoningAccum}<</REASONING>>`;
-                    reasoningAccum = "";
-                    contentStarted = true;
-                }
-                yield content;
-            }
-        }
-        if (reasoningAccum) {
-            yield `<<REASONING>>${reasoningAccum}<</REASONING>>`;
-        }
-
-        const log = options.runId ? AnalysisLogger.forRun(options.runId) : null;
-        log?.info("LlmServiceImpl", `[Req #${reqId}] Stream completed`, {
-            totalChunks: chunkCount,
-            reasoningLength: reasoningAccum.length,
-        });
     }
 
     async summarizeHtml(html: string, runId?: string): Promise<string> {
@@ -600,7 +230,7 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
         persona: Persona,
         context: ArtifactIntake,
         researchQuestion: string,
-        options?: { tokenLimit?: number; runId?: string; artifact?: ArtifactFraming }
+        options?: { tokenLimit?: number; runId?: string; artifact?: ArtifactFraming; frame?: import("@/domain/entities/SimulationFrame").SimulationFrame }
     ): Promise<{ text: string }> {
         return this.visionAdapter.generateVisceralMonologue(
             persona,
@@ -610,11 +240,19 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
         );
     }
 
+    async extractArtifactProfile(
+        context: ArtifactIntake,
+        artifact: ArtifactFraming,
+        options?: { tokenLimit?: number; runId?: string },
+    ): Promise<ArtifactProfile> {
+        return this.visionAdapter.extractArtifactProfile(context, artifact, options);
+    }
+
     async extractPersonaResponse(
         persona: Persona,
         monologueText: string,
         researchQuestion: string,
-        options?: { tokenLimit?: number; runId?: string; artifact?: ArtifactFraming }
+        options?: { tokenLimit?: number; runId?: string; artifact?: ArtifactFraming; frame?: import("@/domain/entities/SimulationFrame").SimulationFrame; profile?: import("@/domain/entities/ArtifactProfile").ArtifactProfile; artifactText?: string }
     ): Promise<PersonaResponse> {
         return this.visionAdapter.extractPersonaResponse(
             persona,
@@ -623,15 +261,57 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
             options,
         );
     }
-    async generateCohortSynthesis(
-        researchQuestion: string,
-        transcripts: Array<{ personaId: string; personaName: string; transcript: string }>,
-        options?: {
-            runId?: string;
-            personaAnswers?: Array<{ personaId: string; personaName: string; answer: string }>;
-        }
-    ): Promise<CohortSynthesisContent> {
-        return this.visionAdapter.generateCohortSynthesis(researchQuestion, transcripts, options);
+    async extractPersonaClaims(
+        persona: Persona,
+        monologue: string,
+        options?: { runId?: string },
+    ) {
+        return this.claimLedgerAdapter.extractPersonaClaims(persona, monologue, options);
+    }
+
+    async verifyClaimSupport(
+        claims: Array<{ claimId: string; observation: string; quote: string }>,
+        options?: { runId?: string },
+    ) {
+        return this.claimLedgerAdapter.verifyClaimSupport(claims, options);
+    }
+
+    async clusterClaims(
+        claims: Array<{ claimId: string; topic: string; observation: string }>,
+        options?: { runId?: string },
+    ) {
+        return this.claimLedgerAdapter.clusterClaims(claims, options);
+    }
+
+    async synthesizeFromPlan(
+        plan: SynthesisPlan,
+        options?: { runId?: string },
+    ) {
+        return this.claimLedgerAdapter.synthesizeFromPlan(plan, options);
+    }
+
+    async repairSynthesis(
+        plan: SynthesisPlan,
+        draft: SynthesisDraft,
+        violations: string[],
+        options?: { runId?: string },
+    ) {
+        return this.claimLedgerAdapter.repairSynthesis(plan, draft, violations, options);
+    }
+
+    async summarizeReport(
+        plan: SynthesisPlan,
+        report: ArtifactSynthesis,
+        options?: { runId?: string },
+    ) {
+        return this.claimLedgerAdapter.summarizeReport(plan, report, options);
+    }
+
+    async auditPersonaReasons(
+        responses: PersonaResponse[],
+        options?: { runId?: string },
+    ) {
+        return this.claimLedgerAdapter.auditPersonaReasons(responses, options);
     }
 
     // --- Domain Gateways (Delegating to Adapters) ---
@@ -707,7 +387,7 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
     }
 
     async rationalizePersonas(personas: Persona[], contextNotes?: string): Promise<Persona[]> {
-        const enhancer = new PsychographicRationalizer(this);
+        const enhancer = new PsychographicRationalizer(this.llm);
         const enhanced = await Promise.allSettled(
             personas.map(async (persona) => {
                 const pbjText = await enhancer.rationalizeBackstory(persona, contextNotes);
@@ -760,7 +440,7 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
         persona: Persona,
         analysis: ChatAnalysisContext,
         msg: string,
-        history: { role: "user" | "assistant"; content: string }[],
+        history: any,
     ): Promise<string> {
         let full = "";
         for await (const chunk of this.chatWithPersonaStream(
@@ -774,7 +454,7 @@ export class LlmServiceImpl implements LlmServicePort, LlmRuntime {
         return full;
     }
 
-    async decideNextStep(): Promise<never> {
+    async decideNextStep(): Promise<any> {
         throw new Error("decideNextStep is not implemented in this MVP branch.");
     }
 }

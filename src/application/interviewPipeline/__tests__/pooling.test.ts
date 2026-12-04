@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { poolSignals } from "../pooling";
-import type { ExtractedInterviewSignals } from "../types";
+import type { ExtractedInterviewSignals } from "@/domain/dtos/InterviewSignals";
 
 function mockExtraction(
   overrides: Partial<ExtractedInterviewSignals> = {},

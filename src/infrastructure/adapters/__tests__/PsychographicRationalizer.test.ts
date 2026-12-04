@@ -56,7 +56,7 @@ describe("PsychographicRationalizer", () => {
         "This persona makes decisions analytically due to their high cognitive reflex.",
       ),
     };
-    const enhancer = new PsychographicRationalizer(mockLlm as any);
+    const enhancer = new PsychographicRationalizer(mockLlm as unknown as LlmRuntime);
     const text = await enhancer.rationalizeBackstory(basePersona);
 
     expect(text).toContain("<<PSYCHOLOGICAL RATIONALES (PB&J)>>");
@@ -71,7 +71,7 @@ describe("PsychographicRationalizer", () => {
         .mockResolvedValueOnce("Stable output")
         .mockResolvedValueOnce("Stable output"),
     };
-    const enhancer = new PsychographicRationalizer(mockLlm as any);
+    const enhancer = new PsychographicRationalizer(mockLlm as unknown as LlmRuntime);
     const rationales = await enhancer.generateAllRationales(basePersona);
 
     expect(rationales.length).toBeGreaterThanOrEqual(1);
@@ -81,7 +81,7 @@ describe("PsychographicRationalizer", () => {
     const mockLlm = {
       createChatCompletion: vi.fn().mockRejectedValue(new Error("LLM error")),
     };
-    const enhancer = new PsychographicRationalizer(mockLlm as any);
+    const enhancer = new PsychographicRationalizer(mockLlm as unknown as LlmRuntime);
     const text = await enhancer.rationalizeBackstory(basePersona);
     expect(text).toBe("");
   });
@@ -94,7 +94,7 @@ describe("PsychographicRationalizer", () => {
         .mockResolvedValueOnce("Values scaffold output")
         .mockResolvedValueOnce("Risk scaffold output"),
     };
-    const enhancer = new PsychographicRationalizer(mockLlm as any);
+    const enhancer = new PsychographicRationalizer(mockLlm as unknown as LlmRuntime);
     const rationales = await enhancer.generateAllRationales(basePersona);
 
     expect(rationales).toHaveLength(2);
@@ -106,7 +106,7 @@ describe("PsychographicRationalizer", () => {
     const mockLlm = {
       createChatCompletion: vi.fn().mockResolvedValue("Rationale output"),
     };
-    const enhancer = new PsychographicRationalizer(mockLlm as any);
+    const enhancer = new PsychographicRationalizer(mockLlm as unknown as LlmRuntime);
 
     const persona2: Persona = {
       ...basePersona,
@@ -151,7 +151,7 @@ describe("PsychographicRationalizer", () => {
     const mockLlm = {
       createChatCompletion: vi.fn().mockResolvedValue("Rationale for minimal persona"),
     };
-    const enhancer = new PsychographicRationalizer(mockLlm as any);
+    const enhancer = new PsychographicRationalizer(mockLlm as unknown as LlmRuntime);
     const text = await enhancer.rationalizeBackstory(minimalPersona);
 
     expect(text).toContain("<<PSYCHOLOGICAL RATIONALES (PB&J)>>");

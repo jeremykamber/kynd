@@ -8,7 +8,7 @@ import { chunkInterviewSignals } from "@/application/interviewPipeline/chunkInte
 import type {
     ExtractedInterviewSignals,
     SampledPersonaSignal,
-} from "@/application/interviewPipeline/types";
+} from "@/domain/dtos/InterviewSignals";
 
 export type InterviewPipelineProgressStep =
     | 'EXTRACTING'
@@ -129,7 +129,6 @@ export class GeneratePersonasFromInterviewsUseCase {
             }),
         );
 
-        const unsuccessfulExtractions: { filename: string; reason: unknown }[] = [];
         const successfulExtractions: { signals: ExtractedInterviewSignals; content: string }[] = [];
 
         for (const result of extractionResults) {

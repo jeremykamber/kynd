@@ -57,15 +57,11 @@ infrastructure    Adapters implementing ports (LLM, browser, RAG, storage, loggi
 | `actions` | `application`, `infrastructure` | Business logic |
 | `ui`, `app` | `actions`, `domain` shapes | `infrastructure` directly (exceptions below) |
 
-Three edges above are intent, not enforcement — fix these before citing the table as a rule:
+Two edges above are intent, not enforcement — fix these before citing the table as a rule:
 
 - `ui/stores/{analysis,persona,debate}Store.ts` import `infrastructure/services/indexedDBStorage`.
 - `src/app/api/report/route.ts`, the synchronous public report endpoint, builds
   `RemotePlaywrightAdapter`, `LlmServiceImpl`, and `AnalysisLogger` itself.
-- `infrastructure` imports `application/interviewPipeline` for real: `ngramUtils` at runtime and
-  `ExtractedInterviewSignals` as a type. `domain/ports/LlmServicePort.ts` imports that same type,
-  so this inversion runs both ways; the pipeline's shared types and n-gram helpers belong inward,
-  in `domain` or `lib`.
 
 A port's *implementation* lives in `infrastructure`; the port itself is declared in `domain`.
 
@@ -80,7 +76,7 @@ src/
 ├── application/
 │   ├── usecases/          # One orchestrator per user-visible operation
 │   ├── interviewPipeline/ # Transcript → signals → pooled distribution → sampled persona
-│   └── synthesis/         # Cross-persona synthesis helpers (citations)
+│   └── synthesis/         # Claim ledger, plan, and synthesis validator (pure code)
 ├── infrastructure/
 │   ├── adapters/          # Port implementations: LLM, browser, RAG, chat, debate
 │   ├── services/          # IndexedDB persistence
@@ -146,7 +142,8 @@ delegates.
 | Use case | Does |
 | --- | --- |
 | `AnalyzeArtifactUseCase` | Intake → per-persona analysis → response assembly |
-| `SynthesizeArtifactResultsUseCase` | Cohort synthesis across persona responses |
+| `BuildClaimLedgerUseCase` | Batch support gate + clustering → code-owned claim ledger |
+| `SynthesizeArtifactResultsUseCase` | Writes from the ledger plan, validates, repairs once |
 | `GeneratePersonasUseCase` | Generate personas from a description; dispatches research / strategy / cluster modes |
 | `GeneratePersonasFromInterviewsUseCase` | Full interview pipeline: extract → pool → sample → generate → ID-RAG ingest |
 | `RecordStepUseCase` | Append an interaction step and refresh session memory |
@@ -215,8 +212,10 @@ analyses page → useAnalysisFlow → analyzeArtifactAction
   → AnalyzeArtifactUseCase
       intake      ArtifactIntakeAdapter (URL → RemotePlaywrightAdapter + HtmlSummarizer,
                                        screenshot or extracted text → pass-through)
-      per persona VisionAnalysisAdapter: generateVisceralMonologue → extractPersonaResponse
-      synthesis   SynthesizeArtifactResultsUseCase → ArtifactSynthesis
+      per persona VisionAnalysisAdapter: generateVisceralMonologue
+                                        → extractPersonaResponse + extractPersonaClaims (parallel)
+      ledger      BuildClaimLedgerUseCase: support gate + clustering → ClaimLedger
+      synthesis   buildSynthesisPlan → SynthesizeArtifactResultsUseCase → validate → ArtifactSynthesis
   → analysisStore (Zustand + IndexedDB)
 ```
 
