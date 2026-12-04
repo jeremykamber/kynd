@@ -47,6 +47,18 @@ Read `docs/AUTO_REFACTOR.md` before changing `scripts/refactor/**` or `.refactor
 `.refactor/LOG.md` is the steward's memory: read it before a refactor so earlier decisions and
 open doubts are respected, and append an entry when you finish one.
 
+## Automated design steward
+
+A second launchd job runs the design skills (`break-ui`, `fix-layout-shift`, `mobile-native`,
+`review-animations`, `emil-design-eng`) over the UI that changed on `dev` since its last pass, once a
+week, and opens a pull request only when its gates pass.
+Read `docs/AUTO_DESIGN.md` before changing `scripts/design/**` or `scripts/steward/lib.sh`.
+`.design/LOG.md` is that steward's memory: read it before improving UI so earlier findings and
+deferred trade-offs are respected, and append an entry when you fix one.
+
+`scripts/steward/lib.sh` holds the rules the two stewards share (fetch retry, the `dev`/`main` sync
+gate, the in-flight work report, the test gate). Change it only when both jobs should change.
+
 <!-- BEGIN:nextjs-agent-rules -->
 
 # This is NOT the Next.js you know
