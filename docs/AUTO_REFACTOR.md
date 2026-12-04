@@ -194,6 +194,27 @@ Useful knobs (`run.sh`):
 | `REFACTOR_PUBLISH` | `pr` | `never` pushes the branch only; `merge` merges to `dev` (opt-in) |
 | `REFACTOR_METRICS_COVERAGE` | `1` | `0` skips the coverage run; CRAP then reports complexity only |
 | `REFACTOR_SYNC_DEV` | `1` | `1` fast-forwards `dev` to `main` when `dev` is behind (only ever a fast-forward). `0` stops the run instead. |
+| `REFACTOR_FETCH_ATTEMPTS` | `4` | How many times the first fetch tries before the run gives up. |
+| `REFACTOR_FETCH_RETRY_DELAY` | `20` | Seconds between those tries. |
+
+## The first fetch retries
+
+launchd runs a missed 03:17 calendar fire the moment the machine wakes, and Wi-Fi is often not
+associated yet. The first gate is a bare `git fetch`, so a few seconds without a route used to kill
+the whole interval. That is visible in the run log: `ssh: connect to host github.com port 22:
+Undefined error: 0`, followed by `git fetch origin failed`. It reads like a key problem and is not.
+
+The fetch now tries `REFACTOR_FETCH_ATTEMPTS` times (default 4), `REFACTOR_FETCH_RETRY_DELAY`
+seconds apart (default 20), about one minute in the worst case. A retry that succeeds is logged as
+`git fetch succeeded on attempt 2/4`; the clean path prints nothing extra.
+
+Each failure logs three probes next to the error, so the log itself answers *which* problem it was:
+
+| Probe | Reads | Means when it fails |
+| --- | --- | --- |
+| `gateway:up` / `gateway:DOWN` | default route | The machine had no network at all — wait, then retry. |
+| `dns:ok` / `dns:FAIL` | `github.com` resolves | The network is up but DNS is not. |
+| `tcp22:ok` / `tcp22:FAIL` | connect to `github.com:22` | DNS is fine but SSH is blocked — firewall, VPN, or key. |
 
 ## When a run fails
 
