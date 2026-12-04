@@ -33,6 +33,8 @@
 #                             never: leave the pushed branch, no PR
 #                             merge: merge straight to dev (opt-in)
 #   REFACTOR_METRICS_COVERAGE 1 (default) | 0
+#   REFACTOR_FETCH_ATTEMPTS   4 (default); how many times the first fetch tries
+#   REFACTOR_FETCH_RETRY_DELAY 20 (default); seconds between those tries
 #   REFACTOR_SYNC_DEV         1 (default) | 0
 #                             1: fast-forward dev to main when dev is behind.
 #                             Only ever a pure fast-forward, checked with
@@ -61,6 +63,11 @@ MODEL="${REFACTOR_MODEL:-opencode-go/deepseek-v4.1-flash}"
 AGENT_TIMEOUT="${REFACTOR_AGENT_TIMEOUT:-21600}"
 PUBLISH="${REFACTOR_PUBLISH:-pr}"
 SYNC_DEV="${REFACTOR_SYNC_DEV:-1}"
+# The first gate is a bare fetch, and launchd runs a missed calendar fire the
+# moment the machine wakes — often before the network is up. A few seconds of
+# no route must not cost a whole interval, so the fetch retries.
+FETCH_ATTEMPTS="${REFACTOR_FETCH_ATTEMPTS:-4}"
+FETCH_RETRY_DELAY="${REFACTOR_FETCH_RETRY_DELAY:-20}"
 # Browser specs reuse any dev server on the default ports, which would test a
 # human's checkout instead of this worktree. A dedicated port range prevents
 # that; the test helper treats E2E_PORTS as "own the server, never reuse".
@@ -269,7 +276,7 @@ sync_gate() {
     # is rewritten and nothing can be lost.
     log "REFACTOR_SYNC_DEV=1: fast-forwarding dev to main"
     if git push origin "origin/main:refs/heads/$PR_BASE" >> "$RUN_LOG" 2>&1; then
-      git fetch --quiet origin || true
+      git fetch --quiet origin >/dev/null 2>&1 || true
       log "dev fast-forwarded to $(git rev-parse origin/dev)"
       return 0
     fi
@@ -290,6 +297,70 @@ sync_gate() {
     return 0
   fi
   die "$sync_fix"
+}
+
+# ---------------------------------------------------------------------------
+# Network diagnostics for the fetch gate.
+#
+# launchd runs a missed 03:17 calendar fire the moment the machine wakes, which
+# is often before Wi-Fi is associated. The observable symptom is a socket error
+# on port 22, which reads like an auth or key problem. These three probes say
+# which one it is, so a run log answers the question without a debugging
+# session: is there a route, does DNS resolve, does github accept a connection.
+# ---------------------------------------------------------------------------
+network_state() {
+  local route_label dns_label tcp_label
+
+  if route -n get default >/dev/null 2>&1; then
+    route_label="gateway:up"
+  else
+    route_label="gateway:DOWN"
+  fi
+
+  if dscacheutil -q host -a name github.com 2>/dev/null | grep -q '^ip_address'; then
+    dns_label="dns:ok"
+  else
+    dns_label="dns:FAIL"
+  fi
+
+  if command -v nc >/dev/null 2>&1; then
+    # -G is the connect timeout in seconds (macOS). Without a bound the probe
+    # could hang for the kernel's full TCP timeout and eat the retry budget.
+    if nc -z -G 3 github.com 22 >/dev/null 2>&1; then
+      tcp_label="tcp22:ok"
+    else
+      tcp_label="tcp22:FAIL"
+    fi
+  else
+    tcp_label="tcp22:unknown"
+  fi
+
+  printf '%s %s %s' "$route_label" "$dns_label" "$tcp_label"
+}
+
+fetch_with_retry() {
+  # fetch_with_retry <attempts> <delay-seconds> <git fetch args...>
+  local attempts="$1" delay="$2"
+  shift 2
+  local attempt
+
+  for attempt in $(seq 1 "$attempts"); do
+    if git fetch --quiet --prune "$@" 2>>"$RUN_LOG"; then
+      if [ "$attempt" -gt 1 ]; then
+        log "git fetch succeeded on attempt $attempt/$attempts"
+      fi
+      return 0
+    fi
+
+    log "git fetch failed (attempt $attempt/$attempts); network: $(network_state)"
+    if [ "$attempt" -lt "$attempts" ]; then
+      log "retrying in ${delay}s"
+      sleep "$delay"
+    fi
+  done
+
+  log "git fetch failed after $attempts attempts; network: $(network_state)"
+  return 1
 }
 
 # ---------------------------------------------------------------------------
@@ -384,8 +455,8 @@ cleanup_stale_worktrees
 # 1. Deterministic gates. Nothing below runs (and no token is spent) when the
 #    schedule is not due, a steward PR is waiting, or dev has not moved.
 # ---------------------------------------------------------------------------
-if ! git fetch --quiet --prune origin; then
-  die "git fetch origin failed"
+if ! fetch_with_retry "$FETCH_ATTEMPTS" "$FETCH_RETRY_DELAY" origin; then
+  die "git fetch origin failed after $FETCH_ATTEMPTS attempts; network: $(network_state)"
 fi
 git rev-parse --verify --quiet origin/dev >/dev/null || die "origin/dev not found"
 DEV_SHA="$(git rev-parse origin/dev)"
@@ -699,7 +770,7 @@ JSON
 # ---------------------------------------------------------------------------
 # 6. Publish: push the branch, then open a PR (default) or merge (opt-in).
 # ---------------------------------------------------------------------------
-git fetch --quiet origin dev || log "WARNING: could not refresh origin/dev before publish"
+fetch_with_retry 2 "$FETCH_RETRY_DELAY" origin dev || log "WARNING: could not refresh origin/dev before publish"
 
 if ! git merge-base --is-ancestor origin/dev HEAD; then
   log "dev moved during the run; rebasing onto origin/dev"
