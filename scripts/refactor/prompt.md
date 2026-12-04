@@ -162,6 +162,28 @@ Read it as a colleague's notes, not as a spec. Do not redo a refactor that is al
 If a past entry recorded a doubt or a trade-off, weigh it: the code may have moved on. If you now
 believe an earlier decision was wrong, say so explicitly in your entry and explain what changed.
 
+Note: this log only records runs whose branch reached `dev`. A branch that never merged is not in
+it. The next section covers that gap.
+
+## Work already in flight (do not duplicate it)
+
+{{IN_FLIGHT_WORK}}
+
+Before you choose a target, read that list. It is measured from GitHub and from the branches on
+the remote, not from memory.
+
+- An open PR is work under review. Do not rebuild it, do not change the same modules in a
+  competing way, and do not revert it. If your best target would collide with an open PR, pick a
+  different target or report `no-op`.
+- A steward branch that has not reached `dev` is earlier work of this job. Its log entry states
+  what it changed and why. If you would repeat that change, stop: report `no-op` and say which
+  branch already holds it. The branch is not lost; a human will merge or drop it.
+- If a branch is abandoned because its gate failed, say so in your entry. Do not assume the work
+  was wrong; assume nobody has decided yet.
+
+Everything you publish goes to `dev`, never to `main`. `main` is promoted from `dev` by a human.
+A PR against `main` puts your work outside the line the next run reads, so it is a hard error.
+
 ## Structural metrics for this run
 
 Generated from the current tree. Use them to find hotspots, not as a scoreboard.

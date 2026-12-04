@@ -33,6 +33,11 @@
 #                             never: leave the pushed branch, no PR
 #                             merge: merge straight to dev (opt-in)
 #   REFACTOR_METRICS_COVERAGE 1 (default) | 0
+#   REFACTOR_SYNC_DEV         1 (default) | 0
+#                             1: fast-forward dev to main when dev is behind.
+#                             Only ever a pure fast-forward, checked with
+#                             merge-base; a divergent pair stops the run.
+#                             0: stop instead, and wait for a human to sync.
 #   REFACTOR_BOOK_PSD         absolute path to psd.txt
 #   REFACTOR_BOOK_FOWLER      absolute path to the Refactoring text
 
@@ -47,11 +52,15 @@ WORK_DIR=".refactor/work"
 STATE_FILE="$REPO_ROOT/$WORK_DIR/state.json"
 LOCK_DIR="$WORK_DIR/lock"
 ATTEMPT_STAMP="$WORK_DIR/last-attempt"
+# The only branch a steward PR may target. `dev` is the integration branch;
+# `main` is promoted from it. Named once so the base cannot drift by accident.
+PR_BASE="dev"
 
 INTERVAL_HOURS="${REFACTOR_INTERVAL_HOURS:-72}"
 MODEL="${REFACTOR_MODEL:-opencode-go/deepseek-v4.1-flash}"
 AGENT_TIMEOUT="${REFACTOR_AGENT_TIMEOUT:-21600}"
 PUBLISH="${REFACTOR_PUBLISH:-pr}"
+SYNC_DEV="${REFACTOR_SYNC_DEV:-1}"
 # Browser specs reuse any dev server on the default ports, which would test a
 # human's checkout instead of this worktree. A dedicated port range prevents
 # that; the test helper treats E2E_PORTS as "own the server, never reuse".
@@ -201,21 +210,164 @@ cleanup_stale_worktrees() {
 }
 
 open_steward_pr() {
-  # Prints "<url> <headRefName>" when a steward PR is open, otherwise nothing.
+  # Prints "<url> <headRefName> <baseRefName>" when an open refactor PR exists,
+  # else nothing.
+  #
+  # Any open PR whose head is a refactor branch blocks the run, not just this
+  # job's own `refactor/auto-*` branches. A hand-opened refactor PR is the same
+  # work under review, and a branch that was pushed but never opened is not a
+  # reason to sit idle.
   command -v gh >/dev/null 2>&1 || return 0
-  gh pr list --state open --limit 50 --json headRefName,url 2>/dev/null \
-    | python3 -c '
+  gh pr list --state open --limit 50 --json headRefName,url,title,baseRefName 2>/dev/null \
+    | python3 -c "$(cat <<'PY'
 import json, sys
+
 try:
     prs = json.load(sys.stdin)
 except Exception:
     prs = []
+
 for pr in prs:
-    head = pr.get("headRefName", "")
-    if head.startswith("refactor/auto-"):
-        print(pr.get("url", "") + " " + head)
+    head = pr.get("headRefName") or ""
+    title = (pr.get("title") or "").lower()
+    if head.startswith("refactor/") or "refactor" in title:
+        print(pr.get("url", ""), head, pr.get("baseRefName") or "-")
         break
-'
+PY
+)"
+}
+
+# ---------------------------------------------------------------------------
+# dev must never be behind main.
+#
+# A run based on a stale dev rebuilds work that already landed on main. That is
+# exactly what happened once: PR 101 failed its gate, was opened into main by
+# hand, dev was never synced, and the next run (PR 106) rebuilt the same seam
+# without seeing PR 101's log entry. This gate makes that impossible.
+# ---------------------------------------------------------------------------
+dev_contains_main() {
+  git merge-base --is-ancestor origin/main origin/dev 2>/dev/null
+}
+
+sync_gate() {
+  # A repo without a main branch has nothing to drift from.
+  if ! git rev-parse --verify --quiet origin/main >/dev/null 2>&1; then
+    log "no origin/main; skipping the dev/main sync check"
+    return 0
+  fi
+
+  if dev_contains_main; then
+    return 0
+  fi
+
+  log "GATE: origin/dev is behind origin/main"
+  log "a run based on this dev would rebuild work that already landed on main"
+  git log --format='  main has: %h %s' origin/dev..origin/main | head -20 | tee -a "$RUN_LOG"
+
+  if [ "$SYNC_DEV" = "1" ] && git merge-base --is-ancestor origin/dev origin/main 2>/dev/null; then
+    # dev is a strict ancestor of main, so this is a fast-forward: no commit
+    # is rewritten and nothing can be lost.
+    log "REFACTOR_SYNC_DEV=1: fast-forwarding dev to main"
+    if git push origin "origin/main:refs/heads/$PR_BASE" >> "$RUN_LOG" 2>&1; then
+      git fetch --quiet origin || true
+      log "dev fast-forwarded to $(git rev-parse origin/dev)"
+      return 0
+    fi
+    die "could not fast-forward dev to main; sync it by hand"
+  fi
+
+  if git merge-base --is-ancestor origin/dev origin/main 2>/dev/null; then
+    sync_fix="sync dev first: git push origin origin/main:dev  (or set REFACTOR_SYNC_DEV=1)"
+  else
+    sync_fix="dev and main have diverged; promote dev to main (or merge main into dev) before the next run"
+  fi
+
+  # A scheduled run stops. --force means a human is watching, so it warns and
+  # continues; that human is now responsible for checking for duplicate work.
+  if [ "$FORCE" -eq 1 ]; then
+    log "WARNING: --force given with dev behind main; continuing anyway"
+    log "WARNING: $sync_fix"
+    return 0
+  fi
+  die "$sync_fix"
+}
+
+# ---------------------------------------------------------------------------
+# What is already in flight.
+#
+# The steward's memory is .refactor/LOG.md, and that file travels on the branch.
+# So an unmerged branch is invisible to the next run — correct while every
+# branch reaches dev, wrong when one is abandoned after a failed gate (that is
+# how PR 101's seam got rebuilt by PR 106). This report makes open work
+# visible: open PRs, and steward branches whose commits are not in dev yet.
+# ---------------------------------------------------------------------------
+in_flight_report() {
+  local out="$1"
+  local max_branches=6
+
+  {
+    echo "### Open pull requests"
+    echo
+    if command -v gh >/dev/null 2>&1; then
+      gh pr list --state open --limit 50 \
+        --json number,title,baseRefName,headRefName 2>/dev/null \
+        | python3 -c "$(cat <<'PY'
+import json, sys
+
+try:
+    prs = json.load(sys.stdin)
+except Exception:
+    prs = []
+
+if not prs:
+    print("No pull requests are open.")
+for pr in prs:
+    print(
+        f"- #{pr.get('number')} into `{pr.get('baseRefName')}` "
+        f"from `{pr.get('headRefName')}`: {pr.get('title')}"
+    )
+PY
+)"
+    else
+      echo "gh is unavailable; the open PR list could not be read."
+    fi
+    echo
+    echo "### Steward branches whose commits are not in dev"
+    echo
+
+    local found=0 ref sha subject entry
+    while read -r ref; do
+      [ -n "$ref" ] || continue
+      [ "$found" -ge "$max_branches" ] && break
+      sha="$(git rev-parse "$ref" 2>/dev/null)" || continue
+      if git merge-base --is-ancestor "$sha" origin/dev 2>/dev/null; then
+        continue
+      fi
+      found=$((found + 1))
+      subject="$(git log -1 --format='%s' "$sha" 2>/dev/null)"
+      echo "#### \`${ref#origin/}\` — $subject"
+      echo
+      echo "Commits not in dev:"
+      git log --format='- %h %s' "origin/dev..$ref" 2>/dev/null | head -10
+      echo
+      entry="$(git show "$sha:$LOG_REL" 2>/dev/null \
+        | awk '/^## /{buf=""} {buf=buf $0 "\n"} END{printf "%s", buf}')"
+      if [ -n "$entry" ]; then
+        echo "Its newest log entry, so you can see what it changed and why:"
+        echo
+        printf '%s\n' "$entry" | head -40
+      else
+        echo "It carries no \`$LOG_REL\` entry."
+      fi
+      echo
+    done <<EOF
+$(git for-each-ref --format='%(refname:short)' 'refs/remotes/origin/refactor/auto-*')
+EOF
+
+    if [ "$found" -eq 0 ]; then
+      echo "None. Every steward branch has reached dev."
+    fi
+  } > "$out"
 }
 
 # Start logging from here.
@@ -238,6 +390,10 @@ fi
 git rev-parse --verify --quiet origin/dev >/dev/null || die "origin/dev not found"
 DEV_SHA="$(git rev-parse origin/dev)"
 log "origin/dev = $DEV_SHA"
+
+# Correctness gate, not a schedule gate: a stale base silently duplicates work.
+sync_gate
+DEV_SHA="$(git rev-parse origin/dev)"
 
 if [ "$FORCE" -ne 1 ]; then
   if [ -f "$ATTEMPT_STAMP" ]; then
@@ -359,6 +515,10 @@ else
   echo "No refactor log yet. This is the first run." > "$PRIOR_LOG_TMP"
 fi
 
+IN_FLIGHT_TMP="$WORKTREE/.refactor/work/in-flight.md"
+log "collecting open PRs and steward branches that have not reached dev"
+in_flight_report "$IN_FLIGHT_TMP"
+
 PROMPT="$WORKTREE/.refactor/work/prompt.md"
 log "building briefing (both books inlined)"
 if ! python3 "$REPO_ROOT/scripts/refactor/build-prompt.py" \
@@ -368,6 +528,7 @@ if ! python3 "$REPO_ROOT/scripts/refactor/build-prompt.py" \
   --fowler "$BOOK_FOWLER" \
   --diff "$DIFF_TMP" \
   --log "$PRIOR_LOG_TMP" \
+  --in-flight "$IN_FLIGHT_TMP" \
   --metrics "$METRICS_TMP" \
   --base "$BASE_SHA" \
   --run-date "$(date -u +%Y-%m-%d)" >> "$RUN_LOG" 2>&1; then
@@ -607,7 +768,7 @@ if ! python3 "$REPO_ROOT/scripts/refactor/make-pr-body.py" \
 fi
 PR_TITLE="$(cat "$PR_TITLE_FILE" 2>/dev/null || echo "refactor: steward pass $STAMP")"
 
-PR_URL="$(cd "$WORKTREE" && gh pr create --base dev --head "$BRANCH" --title "$PR_TITLE" --body-file "$PR_BODY" 2>>"$RUN_LOG")"
+PR_URL="$(cd "$WORKTREE" && gh pr create --base "$PR_BASE" --head "$BRANCH" --title "$PR_TITLE" --body-file "$PR_BODY" 2>>"$RUN_LOG")"
 PR_STATUS=$?
 if [ "$PR_STATUS" -ne 0 ] || [ -z "$PR_URL" ]; then
   log "WARNING: gh pr create failed; the branch is pushed: $BRANCH"
@@ -617,6 +778,16 @@ if [ "$PR_STATUS" -ne 0 ] || [ -z "$PR_URL" ]; then
   exit 1
 fi
 PR_URL="$(printf '%s' "$PR_URL" | tail -1)"
+
+# The base is a hard rule, so verify it instead of trusting the flag. A PR
+# opened against main bypasses dev and leaves the two branches to drift, which
+# is the failure this job exists to avoid repeating.
+PR_REAL_BASE="$(gh pr view "$PR_URL" --json baseRefName --jq .baseRefName 2>/dev/null || true)"
+if [ "$PR_REAL_BASE" != "$PR_BASE" ]; then
+  log "WARNING: PR opened with base '${PR_REAL_BASE:-unknown}', expected '$PR_BASE'; correcting"
+  gh pr edit "$PR_URL" --base "$PR_BASE" >> "$RUN_LOG" 2>&1 \
+    || log "WARNING: could not correct the PR base; set it to $PR_BASE by hand"
+fi
 log "opened PR: $PR_URL"
 
 cp "$PR_BODY" "$REPO_ROOT/$RUNS_DIR/$STAMP-pr-body.md" 2>/dev/null || true
