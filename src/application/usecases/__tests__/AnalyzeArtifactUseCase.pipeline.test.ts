@@ -1,6 +1,9 @@
 import { describe, it, expect, vi, beforeEach } from 'vitest'
 import { AnalyzeArtifactUseCase } from '../AnalyzeArtifactUseCase'
 import type { AnalysisProgress } from '../AnalyzeArtifactUseCase'
+import type { ArtifactIntakePort } from '@/domain/ports/ArtifactIntakePort'
+// The failing-browser case wires the real adapter: it asserts the intake error
+// surfaces as a user-facing message, which a stub cannot prove.
 import { ArtifactIntakeAdapter } from '@/infrastructure/adapters/ArtifactIntakeAdapter'
 import type { LlmServicePort } from '@/domain/ports/LlmServicePort'
 import type { BrowserServicePort } from '@/domain/ports/BrowserServicePort'
@@ -70,7 +73,7 @@ const intake = {
 }
 
 function makeUseCase(llm: LlmServicePort) {
-  return new AnalyzeArtifactUseCase({ intake: vi.fn().mockResolvedValue(intake) } as unknown as ArtifactIntakeAdapter, llm)
+  return new AnalyzeArtifactUseCase({ intake: vi.fn().mockResolvedValue(intake) } as unknown as ArtifactIntakePort, llm)
 }
 
 describe('AnalyzeArtifactUseCase Observer-Actor pipeline', () => {
@@ -360,6 +363,37 @@ describe('AnalyzeArtifactUseCase Observer-Actor pipeline', () => {
     expect(responses[0].decisiveReasonQuote).toBeUndefined()
   })
 
+  it('stores only the stages the persona reached', async () => {
+    vi.mocked(llm.extractPersonaResponse).mockResolvedValue({
+      id: 'resp-ada',
+      rawAnalysis: 'raw',
+      overview: 'ok',
+      customerJourney: [
+        { stage: 'interpretation', description: 'd', sentiment: 'neutral', outcome: 'succeeded' },
+        { stage: 'understanding', description: 'd', sentiment: 'negative', outcome: 'blocked' },
+        { stage: 'belief', description: 'd', sentiment: 'neutral', outcome: 'stopped' },
+        { stage: 'motivation', description: 'd', sentiment: 'neutral', outcome: 'stopped' },
+        { stage: 'action', description: 'd', sentiment: 'neutral', outcome: 'stopped' },
+      ],
+      researchQuestionAnswer: 'answer',
+      majorFindings: [],
+      pointsOfFriction: [],
+      unansweredQuestions: [],
+    } as never)
+
+    const { responses } = await makeUseCase(llm).execute(
+      { type: 'url', url: 'https://example.com' },
+      [makePersona('Ada')],
+      'goal',
+      'rq',
+    )
+
+    expect(responses[0].customerJourney.map((stage) => stage.stage)).toEqual([
+      'interpretation',
+      'understanding',
+    ])
+  })
+
   it('falls back to a shape-valid response when the monologue call fails', async () => {
     vi.mocked(llm.generateVisceralMonologue).mockRejectedValue(new Error('vlm down'))
     const useCase = makeUseCase(llm)
@@ -373,7 +407,7 @@ describe('AnalyzeArtifactUseCase Observer-Actor pipeline', () => {
     expect(responses).toHaveLength(1)
     const failed = responses[0]
     expect(failed.rawAnalysis).toBe('Analysis failed: vlm down')
-    expect(failed.customerJourney).toHaveLength(5)
+    expect(failed.customerJourney).toHaveLength(1)
     expect(failed.pointsOfFriction).toContain('vlm down')
   })
 

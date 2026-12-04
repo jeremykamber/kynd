@@ -1,5 +1,6 @@
 import { Persona } from "@/domain/entities/Persona";
-import { PersonaResponseSchema, personaIdentityViolations } from "@/domain/entities/PersonaResponse";
+import { PersonaResponseSchema, personaIdentityViolations, journeyContradictions } from "@/domain/entities/PersonaResponse";
+import { ANALYSIS_WRITING_RULES } from "@/application/prompts/analysisWritingStyle";
 import type { ArtifactFraming, ArtifactIntake } from "@/domain/entities/ArtifactIntake";
 import type { PersonaResponse } from "@/domain/entities/PersonaResponse";
 import { sanitizeJourneyAnchors } from "@/domain/entities/StageJourney";
@@ -87,8 +88,8 @@ Start wherever your ${isDocument ? "attention catches" : "eyes land"} first:`;
  * System 2 — the Anthropologist. Exported so tests can assert on the prompt
  * contract without LLM mocks. Sees the raw monologue text ONLY — no image,
  * no page summary — so every statement is grounded in what the persona said.
- * Rule 4 exists because validatePersonaResponse enforces exactly 5 ordered
- * stages; a skipped stage is expressed through its outcome, never by omission.
+ * Rule 4 exists because validatePersonaResponse enforces a canonical prefix
+ * ending at the stopping stage; later stages are omitted, never invented.
  */
 /**
  * Structured extraction needs more output room than the monologue it reads:
@@ -136,27 +137,27 @@ ${artifactName}- Raw Think-Aloud Transcript: """${monologue}"""
 RULES:
 1. Write strictly in the THIRD PERSON ("The user observed...", "They grew skeptical of...").
 2. Ground every statement entirely in the transcript. Never invent UI elements not mentioned in it.
-3. State machine — process stages in order and let outcomes cascade:
-   - If the user was blocked or stopped at a stage, every LATER stage is "not reached": outcome "stopped", sentiment "neutral", description starting "Not reached — abandoned at <earlier stage>." followed by the specific reason from the transcript.
-   - Never mark a later stage "blocked" or "succeeded" once an earlier stage blocked or stopped the user; being blocked means they never evaluated it.
-   - Never describe a not-reached stage by restating what the stage is about — describe what happened (or why nothing could happen) in THIS session.
-4. The five journey stages MUST all appear in canonical order (interpretation, understanding, belief, motivation, action); skipping is expressed through outcomes, not omission.
+3. The journey contains only the stages the persona actually reached. Process them in canonical order and end at the first stage whose outcome is "blocked" or "stopped". Omit every later stage; do not write a placeholder for a stage the persona never evaluated.
+4. If the journey ends before action, its last stage MUST be "blocked" or "stopped". A journey shorter than five stages that ends "succeeded" is invalid. A persona that reached all five stages returns all five, in canonical order (interpretation, understanding, belief, motivation, action).
 5. Evidence quotes in majorFindings must be COMPLETE sentences copied from the transcript. Never cut a quote off mid-phrase — if the thought is long, quote its first full sentence.
 6. unansweredQuestions must be questions THE USER was left asking, in the user's own first-person voice ("Does this work on my phone between jobs?"), not researcher hypotheses about the user ("Would the user have...?"). If the transcript shows no open questions, return an empty list.
 7. Name the persona in overview and researchQuestionAnswer ("${persona.name}…"). Never write "the user" in those two fields, and never adopt a name, role, occupation, or pronoun that the artifact assigns to someone — the persona's identity comes from their profile, not from the artifact's copy.
 8. Return one verdict for this persona from the FIXED set: adopt, trial, reject, undecided. Do not invent another verdict. A role never implies a verdict; a blocker can adopt and an economic buyer can reject.
 9. Return decisiveReason as one sentence naming why this persona decided as it did, and decisiveReasonQuote as a COMPLETE sentence copied character-for-character from the transcript that supports that reason. No quote, no reason. The reason must agree with the verdict: use "undecided" only while the persona is still open, and never write that an undecided or trial persona rejected the offer. Every number in the reason and journey (digits or words) must already appear in the transcript; do not derive an annual total, a percentage, or a new unit.
-10. This run's role is ${frame?.decisionRole ?? "daily_user"}. The artifact may address a reader with a different role; do not adopt the artifact's assigned role.${frame ? `\n11. Decision question: ${frame.decisionQuestion}\n12. Start from this role's entry point: ${frame.entryPoint}` : ""}${profile ? `\n13. Content kind: ${profile.contentKind}.` : ""}${profile && profile.stageAnchorKind !== "none" && artifactText ? `\n\nARTIFACT ANCHOR SOURCE — use this only to copy an anchor value; never to add a finding:\n"""\n${artifactText.slice(0, 6000)}\n"""` : ""}${profile ? (profile.stageAnchorKind === "none" ? `\n14. Do not add a stage anchor: this artifact has no text location to anchor to.` : `\n14. Stage anchors: add anchor {kind: "${profile.stageAnchorKind}", value} to a stage only when you can copy the exact ${profile.stageAnchorKind === "timestamp" ? "timestamp" : profile.stageAnchorKind} from the artifact. For a video, timestamps must rise across the stages you reach. Omit the anchor rather than guess.`) : ""}`;
+10. This run's role is ${frame?.decisionRole ?? "daily_user"}. The artifact may address a reader with a different role; do not adopt the artifact's assigned role.${frame ? `\n11. Decision question: ${frame.decisionQuestion}\n12. Start from this role's entry point: ${frame.entryPoint}` : ""}${profile ? `\n13. Content kind: ${profile.contentKind}.` : ""}${profile && profile.stageAnchorKind !== "none" && artifactText ? `\n\nARTIFACT ANCHOR SOURCE — use this only to copy an anchor value; never to add a finding:\n"""\n${artifactText.slice(0, 6000)}\n"""` : ""}${profile ? (profile.stageAnchorKind === "none" ? `\n14. Do not add a stage anchor: this artifact has no text location to anchor to.` : `\n14. Stage anchors: add anchor {kind: "${profile.stageAnchorKind}", value} to a stage only when you can copy the exact ${profile.stageAnchorKind === "timestamp" ? "timestamp" : profile.stageAnchorKind} from the artifact. For a video, timestamps must rise across the stages you reach. Omit the anchor rather than guess.`) : ""}
+
+WRITING STYLE (applies to every prose field):
+${ANALYSIS_WRITING_RULES}`;
 }
 
 /**
- * Artifact-analysis sub-adapter behind LlmRuntime. Runs the two-stage
- * think-aloud pipeline — a persona reacts to the screenshot (visceral
- * monologue), then the same text is mapped to a PersonaResponse — plus cohort
- * synthesis across all transcripts. Prompts come from the exported
+ * Artifact-analysis sub-adapter behind LlmRuntime. Profiles the artifact once,
+ * then runs the two-stage think-aloud pipeline — a persona reacts to the
+ * artifact (visceral monologue), and the same text is mapped to a
+ * PersonaResponse. Prompts come from the exported
  * buildVisceralMonologueSystemPrompt/buildPersonaExtractionSystemPrompt
- * functions; completions and the vision LLM call go to its owning
- * LlmServiceImpl (and through it the OpenAI-compatible provider). Internal to
+ * functions; completions and the vision LLM call go to the
+ * LlmRuntime (and through it the OpenAI-compatible provider). Internal to
  * the LLM adapter, not a port implementation.
  */
 export class VisionAnalysisAdapter {
@@ -455,21 +456,31 @@ RULES:
                 });
 
                 if (responseObj) {
-                    // One corrective retry when the summary layers lose the
-                    // persona's identity (no name, "the user", first person).
-                    // After that the response is kept: a labelled-but-imperfect
-                    // report beats a missing persona, and the violation is
-                    // logged for the run report.
-                    const violations = personaIdentityViolations(
+                    // One corrective retry when the report contradicts itself:
+                    // identity drift in the summaries, or a journey whose
+                    // descriptions disagree with its outcomes. After that the
+                    // response is kept: a labelled-but-imperfect report beats a
+                    // missing persona, and the violation is logged for the run
+                    // report.
+                    const identity = personaIdentityViolations(
                         responseObj as PersonaResponse,
                         persona.name,
                     );
-                    if (violations.length === 0) break;
-                    log?.warn("VisionAnalysisAdapter", `extractPersonaResponse identity drift for "${persona.name}"`, {
+                    const journey = journeyContradictions(responseObj as PersonaResponse);
+                    if (identity.length === 0 && journey.length === 0) break;
+                    log?.warn("VisionAnalysisAdapter", `extractPersonaResponse consistency drift for "${persona.name}"`, {
                         attempt: attempt + 1,
-                        violations,
+                        identity,
+                        journey,
                     });
-                    correction = `Your previous answer broke the identity rules: ${violations.join("; ")}. Rewrite the whole JSON so that overview and researchQuestionAnswer both name ${persona.name} explicitly, refer to ${persona.name} in the third person, and never use "the user" or a first-person pronoun in those two fields.`;
+                    correction = [
+                        identity.length
+                            ? `Your previous answer broke the identity rules: ${identity.join("; ")}. Rewrite the whole JSON so that overview and researchQuestionAnswer both name ${persona.name} explicitly, refer to ${persona.name} in the third person, and never use "the user" or a first-person pronoun in those two fields.`
+                            : "",
+                        journey.length
+                            ? `Your previous answer's journey contradicts its own outcomes: ${journey.join("; ")}. Rewrite the whole JSON so each stage's description agrees with its outcome. If a stage succeeded, describe what enabled the persona to continue. If a stage was blocked or stopped, end the journey at that stage and omit every later stage.`
+                            : "",
+                    ].filter(Boolean).join(" ");
                     if (attempt === MAX_RETRIES) break;
                     continue;
                 }
