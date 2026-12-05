@@ -17,6 +17,7 @@ import { AnalyzeArtifactUseCase } from "@/application/usecases/AnalyzeArtifactUs
 import { LlmServiceImpl } from "@/infrastructure/adapters/LlmServiceImpl";
 import { RemotePlaywrightAdapter } from "@/infrastructure/adapters/RemotePlaywrightAdapter";
 import { Persona } from "@/domain/entities/Persona";
+import { AnalysisLogger } from "@/infrastructure/AnalysisLogger";
 
 const DEFAULT_URL = "https://linear.app/pricing";
 const DEFAULT_PERSONA_DESCRIPTION = "B2B SaaS product users";
@@ -140,7 +141,7 @@ async function runBenchmark() {
 
     const { ArtifactIntakeAdapter } = await import("@/infrastructure/adapters/ArtifactIntakeAdapter");
     const intakeAdapter = new ArtifactIntakeAdapter(() => RemotePlaywrightAdapter.createFromEnv(), llmService);
-    const analysisUseCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService);
+    const analysisUseCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService, AnalysisLogger.forRun("unknown"));
     
     let analysisTime = 0;
     try {
@@ -166,7 +167,7 @@ async function runBenchmark() {
     const llmService = LlmServiceImpl.createFromEnv("openrouter");
     const { ArtifactIntakeAdapter } = await import("@/infrastructure/adapters/ArtifactIntakeAdapter");
     const intakeAdapter = new ArtifactIntakeAdapter(() => RemotePlaywrightAdapter.createFromEnv(), llmService);
-    const analysisUseCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService);
+    const analysisUseCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService, AnalysisLogger.forRun("unknown"));
     
     let analysisTime = 0;
     try {

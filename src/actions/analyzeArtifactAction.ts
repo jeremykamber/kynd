@@ -110,7 +110,7 @@ async function runLocally(
             log.info("analyzeArtifactAction", "Instantiating dependencies...");
                 const llmService = LlmServiceImpl.createFromEnv("openrouter");
             const intakeAdapter = new ArtifactIntakeAdapter(() => RemotePlaywrightAdapter.createFromEnv(), llmService);
-            const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService);
+            const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService, log);
 
             log.info("analyzeArtifactAction", "Calling useCase.execute()...");
 

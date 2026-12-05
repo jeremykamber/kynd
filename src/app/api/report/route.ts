@@ -81,7 +81,7 @@ export async function POST(req: Request) {
         const llmService = LlmServiceImpl.createFromEnv("openrouter");
         const { ArtifactIntakeAdapter } = await import("@/infrastructure/adapters/ArtifactIntakeAdapter");
         const intakeAdapter = new ArtifactIntakeAdapter(() => RemotePlaywrightAdapter.createFromEnv(), llmService);
-        const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService);
+        const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService, log);
 
         const executeStart = Date.now();
         console.log(`[REPORT API] Calling useCase.execute()...`);

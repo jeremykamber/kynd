@@ -1,7 +1,8 @@
 import { Persona } from "@/domain/entities/Persona";
 import { LlmServicePort } from "@/domain/ports/LlmServicePort";
+import type { IdRagStorePort } from "@/domain/ports/IdRagStorePort";
+import type { Chunk } from "@/domain/dtos/IdRagChunk";
 import { GeneratePersonasUseCase } from "./GeneratePersonasUseCase";
-import { IdRagStore, Chunk } from "@/infrastructure/adapters/IdRagStore";
 import { poolSignals } from "@/application/interviewPipeline/pooling";
 import { samplePersonas } from "@/application/interviewPipeline/sampling";
 import { chunkInterviewSignals } from "@/application/interviewPipeline/chunkInterviewSignals";
@@ -96,7 +97,7 @@ export type InterviewGenerationMode = 'individual' | 'synthesized';
 export class GeneratePersonasFromInterviewsUseCase {
     constructor(
         private llmService: LlmServicePort,
-        private idRagStore: IdRagStore,
+        private idRagStore: IdRagStorePort,
         private generatePersonasUseCase: GeneratePersonasUseCase,
     ) { }
 

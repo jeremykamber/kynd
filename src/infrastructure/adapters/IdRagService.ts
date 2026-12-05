@@ -1,5 +1,6 @@
 import { Persona } from "@/domain/entities/Persona";
-import { IdRagStore, RetrievalResult } from "./IdRagStore";
+import { IdRagStore } from "./IdRagStore";
+import type { RetrievalResult } from "@/domain/dtos/IdRagChunk";
 import { AnalysisLogger } from "@/infrastructure/AnalysisLogger";
 
 export interface RagContext {

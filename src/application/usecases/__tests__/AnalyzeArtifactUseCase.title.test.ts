@@ -3,6 +3,7 @@ import { AnalyzeArtifactUseCase, type AnalysisProgress } from '../AnalyzeArtifac
 import { LlmServicePort } from '@/domain/ports/LlmServicePort'
 import type { ArtifactIntake } from '@/domain/entities/ArtifactIntake'
 import type { ArtifactIntakePort } from '@/domain/ports/ArtifactIntakePort'
+import { silentLogger } from './silentLogger'
 
 describe('AnalyzeArtifactUseCase title generation', () => {
   let useCase: AnalyzeArtifactUseCase
@@ -25,6 +26,7 @@ describe('AnalyzeArtifactUseCase title generation', () => {
     useCase = new AnalyzeArtifactUseCase(
       mockIntake as unknown as ArtifactIntakePort,
       mockLlm,
+      silentLogger,
     )
   })
 
