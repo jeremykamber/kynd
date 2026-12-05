@@ -39,6 +39,7 @@ import { MONOLOGUE_BANNED_TERMS } from '@/infrastructure/adapters/VisionAnalysis
 import { BuildClaimLedgerUseCase } from '@/application/usecases/BuildClaimLedgerUseCase';
 import { buildSynthesisPlan, findingFloor } from '@/application/synthesis/plan';
 import { markedFieldCount } from '@/application/synthesis/validateSynthesis';
+import { AnalysisLogger } from '@/infrastructure/AnalysisLogger';
 
 const OUT_DIR = path.resolve(process.cwd(), '.sisyphus', 'verify');
 
@@ -482,9 +483,9 @@ async function runArtifactMode(args: Record<string, unknown>): Promise<void> {
 
   const llm = LlmServiceImpl.createFromEnv('openrouter');
   const intakeAdapter = new ArtifactIntakeAdapter(() => RemotePlaywrightAdapter.createFromEnv(), llm);
-  const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llm);
-
   const runId = `verify-${Date.now()}`;
+  const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llm, AnalysisLogger.forRun(runId));
+
   console.log(`\n[artifact] analyzing ${sourceDescription} (${image ? path.basename(String(image)) : url ?? ''}) with ${personas.length} personas...`);
 
   const { responses, profile, frames } = await useCase.execute(

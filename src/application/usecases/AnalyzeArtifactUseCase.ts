@@ -11,7 +11,7 @@ import { fallbackArtifactProfile, guardProfileFacts, type ArtifactProfile } from
 import { normalizeVerdict } from "@/domain/entities/Verdict";
 
 import type { ArtifactIntakePort, IntakeProgress } from "@/domain/ports/ArtifactIntakePort";
-import { AnalysisLogger } from "@/infrastructure/AnalysisLogger";
+import type { AnalysisLogPort } from "@/domain/ports/AnalysisLogPort";
 
 /**
  * Progress emitted during a run. `step` is the coarse phase; the optional
@@ -73,6 +73,7 @@ export class AnalyzeArtifactUseCase {
   constructor(
     private readonly intakeAdapter: ArtifactIntakePort,
     private readonly llmService: LlmServicePort,
+    private readonly logger: AnalysisLogPort,
   ) {}
 
   /**
@@ -99,7 +100,7 @@ export class AnalyzeArtifactUseCase {
     const DEFAULT_TOKEN_LIMIT = 2000;
     const tokenLimit = options.tokenLimit ?? DEFAULT_TOKEN_LIMIT;
     const runId = options.runId || "unknown";
-    const log = AnalysisLogger.forRun(runId);
+    const log = this.logger;
     const overallStartTime = Date.now();
 
     log.info("AnalyzeArtifactUseCase", "=== USE CASE EXECUTE START ===", {

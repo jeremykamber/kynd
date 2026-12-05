@@ -4,6 +4,7 @@ import type { ArtifactIntakePort } from '@/domain/ports/ArtifactIntakePort'
 import type { LlmServicePort } from '@/domain/ports/LlmServicePort'
 import type { Persona } from '@/domain/entities/Persona'
 import type { ArtifactIntake } from '@/domain/entities/ArtifactIntake'
+import { silentLogger } from './silentLogger'
 
 function makePersona(name: string): Persona {
   return {
@@ -57,6 +58,7 @@ function makeUseCase(llm: LlmServicePort, intake: ArtifactIntake) {
   return new AnalyzeArtifactUseCase(
     { intake: vi.fn().mockResolvedValue(intake) } as unknown as ArtifactIntakePort,
     llm,
+    silentLogger,
   )
 }
 

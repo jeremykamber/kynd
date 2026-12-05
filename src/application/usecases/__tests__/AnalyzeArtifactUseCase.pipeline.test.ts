@@ -9,6 +9,7 @@ import type { LlmServicePort } from '@/domain/ports/LlmServicePort'
 import type { BrowserServicePort } from '@/domain/ports/BrowserServicePort'
 import type { Persona } from '@/domain/entities/Persona'
 import type { ArtifactProfile } from '@/domain/entities/ArtifactProfile'
+import { silentLogger } from './silentLogger'
 
 const baseProfile: ArtifactProfile = {
   contentKind: 'landing_page',
@@ -73,7 +74,7 @@ const intake = {
 }
 
 function makeUseCase(llm: LlmServicePort) {
-  return new AnalyzeArtifactUseCase({ intake: vi.fn().mockResolvedValue(intake) } as unknown as ArtifactIntakePort, llm)
+  return new AnalyzeArtifactUseCase({ intake: vi.fn().mockResolvedValue(intake) } as unknown as ArtifactIntakePort, llm, silentLogger)
 }
 
 describe('AnalyzeArtifactUseCase Observer-Actor pipeline', () => {
@@ -209,6 +210,7 @@ describe('AnalyzeArtifactUseCase Observer-Actor pipeline', () => {
     const useCase = new AnalyzeArtifactUseCase(
       { intake: vi.fn().mockResolvedValue(textIntake) } as unknown as ArtifactIntakeAdapter,
       llm,
+      silentLogger,
     )
     const run = await useCase.execute(
       { type: 'text', text: 'First analysis free. Then $99 per run.' },
@@ -467,7 +469,7 @@ describe('AnalyzeArtifactUseCase Observer-Actor pipeline', () => {
       () => failingBrowser,
       { summarizeHtml: vi.fn() } as unknown as LlmServicePort,
     )
-    const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llm)
+    const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llm, silentLogger)
 
     await expect(
       useCase.execute(

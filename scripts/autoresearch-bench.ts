@@ -92,7 +92,7 @@ async function main(): Promise<void> {
 
   const llmService = LlmServiceImpl.createFromEnv("openrouter");
   const intakeAdapter = new ArtifactIntakeAdapter(() => RemotePlaywrightAdapter.createFromEnv(), llmService);
-  const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService);
+  const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService, log);
 
   const intakeStart = Date.now();
   const intake = await intakeAdapter.intake(INPUT, undefined, runId);

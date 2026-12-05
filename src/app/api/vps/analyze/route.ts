@@ -157,7 +157,7 @@ async function runAnalysis(
         const llmService = LlmServiceImpl.createFromEnv("openrouter");
         const { ArtifactIntakeAdapter } = await import("@/infrastructure/adapters/ArtifactIntakeAdapter");
         const intakeAdapter = new ArtifactIntakeAdapter(() => RemotePlaywrightAdapter.createFromEnv(), llmService);
-        const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService);
+        const useCase = new AnalyzeArtifactUseCase(intakeAdapter, llmService, log);
 
         log.info("runAnalysis", "Calling useCase.execute()...");
         const { responses, profile } = await useCase.execute(

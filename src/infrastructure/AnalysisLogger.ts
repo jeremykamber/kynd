@@ -17,6 +17,7 @@
 
 import { promises as fs } from "fs";
 import * as path from "path";
+import type { AnalysisLogPort } from "@/domain/ports/AnalysisLogPort";
 
 export type LogLevel = "TRACE" | "DEBUG" | "INFO" | "WARN" | "ERROR";
 
@@ -29,7 +30,7 @@ interface LogEntry {
   data?: unknown;
 }
 
-export class AnalysisLogger {
+export class AnalysisLogger implements AnalysisLogPort {
   /** Root directory for all analysis logs. */
   private static readonly LOG_DIR = path.join(
     process.env.LOG_DIR || process.cwd(),
