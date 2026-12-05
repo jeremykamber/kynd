@@ -93,7 +93,7 @@ export function InlineRenamable({
           e.stopPropagation()
           start()
         }}
-        className="opacity-0 group-hover/title:opacity-100 transition-opacity text-muted-foreground hover:text-foreground shrink-0"
+        className="opacity-0 pointer-coarse:opacity-100 group-hover/title:opacity-100 transition-opacity text-muted-foreground hover:text-foreground shrink-0"
         aria-label="Rename"
       >
         <PencilIcon className="h-3.5 w-3.5" />

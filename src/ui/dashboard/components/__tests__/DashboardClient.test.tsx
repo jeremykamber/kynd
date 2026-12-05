@@ -300,6 +300,23 @@ describe('DashboardClient — failed batches', () => {
     render(<DashboardClient />)
 
     expect(screen.queryByText(/generation failed/i)).toBeNull()
-    expect(screen.getByText(/1 personas/)).toBeTruthy()
+    // A batch of one reads "1 persona", not "1 personas".
+    expect(screen.getByText(/1 persona\b/)).toBeTruthy()
+    expect(screen.queryByText(/1 personas/)).toBeNull()
+  })
+
+  it('pluralises the persona count for a batch of more than one', () => {
+    resetStore({
+      batches: [
+        {
+          ...FAILED,
+          error: undefined,
+          personas: [{ id: 'p1', name: 'A' }, { id: 'p2', name: 'B' }],
+        },
+      ],
+    })
+    render(<DashboardClient />)
+
+    expect(screen.getByText(/2 personas/)).toBeTruthy()
   })
 })

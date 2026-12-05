@@ -121,7 +121,7 @@ export function PersonaProfilePanel({ persona, onChatClick, onCreateVariant, onD
                 e.stopPropagation()
                 onCreateVariant()
               }}
-              className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-md border border-border/60 bg-card px-4 text-sm font-medium text-foreground transition-colors hover:bg-muted/30 focus-visible:outline-none"
+              className="flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md border border-border/60 bg-card px-4 py-2 text-sm font-medium text-foreground transition-colors hover:bg-muted/30 focus-visible:outline-none"
             >
               <CopyIcon className="w-3.5 h-3.5" />
               Create Variant
@@ -134,7 +134,7 @@ export function PersonaProfilePanel({ persona, onChatClick, onCreateVariant, onD
                 e.stopPropagation()
                 onChatClick()
               }}
-              className="flex-1 inline-flex h-10 items-center justify-center gap-1.5 rounded-md bg-primary px-4 text-sm font-medium text-primary-foreground transition-all hover:bg-primary/90 ring-1 ring-primary/20 focus-visible:outline-none"
+              className="flex-1 inline-flex min-h-10 items-center justify-center gap-1.5 rounded-md bg-primary px-4 py-2 text-center text-sm font-medium text-primary-foreground break-words transition-colors hover:bg-primary/90 ring-1 ring-primary/20 focus-visible:outline-none"
             >
               Chat with {persona.name.split(' ')[0]}
             </button>
@@ -161,7 +161,7 @@ export function PersonaProfilePanel({ persona, onChatClick, onCreateVariant, onD
           {usedInAnalyses.length > 0 && (
             <div className="mx-6 -mt-2 p-3 rounded-lg bg-amber-500/10 border border-amber-500/20">
               <p className="text-sm leading-relaxed text-amber-600/90 dark:text-amber-400/90">
-                <span className="font-semibold">{persona.name}</span> is used in {usedInAnalyses.length} analysis{usedInAnalyses.length > 1 ? 's' : ''}. The persona will be removed but analysis data will be preserved. Opening it from an analysis will show a "persona deleted" notice.
+                <span className="font-semibold">{persona.name}</span> is used in {usedInAnalyses.length} analysis{usedInAnalyses.length > 1 ? 's' : ''}. The persona will be removed but analysis data will be preserved. Opening it from an analysis will show a “persona deleted” notice.
               </p>
             </div>
           )}

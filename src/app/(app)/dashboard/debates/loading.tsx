@@ -5,7 +5,7 @@
  */
 export default function DebatesLoading() {
   return (
-    <div className="flex h-full w-full animate-in fade-in duration-300">
+    <div className="flex h-full w-full animate-in fade-in">
       {/* Sidebar skeleton (desktop only, matching DebateSidebar) */}
       <div className="hidden md:flex w-64 shrink-0 border-r border-border/40 bg-sidebar flex-col h-full">
         <div className="h-14 flex items-center px-5 border-b border-border/40">

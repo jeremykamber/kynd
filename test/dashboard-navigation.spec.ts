@@ -169,18 +169,24 @@ describe('Dashboard Navigation — E2E', { timeout: TEST_TIMEOUT }, () => {
       await tabBar.locator('a[href="/dashboard/interviews"]').click();
       await page.waitForURL('**/dashboard/interviews', { timeout: 10_000 });
 
-      // The floating "Run Analysis" CTA clears the tab bar instead of sitting
-      // underneath it (it used to be pinned 24px from the bottom edge).
+      // The floating "Run Analysis" CTA is only offered once a persona batch
+      // exists. With nothing to run it used to float over the setup form as an
+      // inert button, so it is not rendered at all now — and cannot overlap the
+      // tab bar it used to be pinned behind.
       await page.goto(`${BASE_URL}/dashboard`, { waitUntil: 'networkidle', timeout: TEST_TIMEOUT });
-      const ctaClearsBar = await page.evaluate(() => {
-        const bar = document.querySelector('nav[aria-label="Primary"]');
-        const cta = Array.from(document.querySelectorAll('button')).find((b) =>
-          /run analysis/i.test(b.textContent ?? ''),
-        );
-        if (!bar || !cta) return null;
-        return cta.getBoundingClientRect().bottom <= bar.getBoundingClientRect().top;
-      });
-      expect(ctaClearsBar).toBe(true);
+      expect(
+        await page.evaluate(() =>
+          Array.from(document.querySelectorAll('button')).filter((b) =>
+            /run analysis/i.test(b.textContent ?? ''),
+          ).length,
+        ),
+      ).toBe(0);
+      expect(
+        await page.evaluate(() => {
+          const bar = document.querySelector('nav[aria-label="Primary"]');
+          return bar ? bar.getBoundingClientRect().bottom <= window.innerHeight + 1 : null;
+        }),
+      ).toBe(true);
 
       await page.screenshot({
         path: path.join(SCREENSHOT_DIR, 'dashboard-mobile-tab-bar.png'),

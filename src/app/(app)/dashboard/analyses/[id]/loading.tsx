@@ -4,7 +4,7 @@
  */
 export default function AnalysisDetailLoading() {
   return (
-    <div className="flex flex-col gap-10 w-full h-full animate-in fade-in duration-300">
+    <div className="flex flex-col gap-10 w-full h-full animate-in fade-in">
       {/* Back button */}
       <div className="flex items-center gap-4">
         <div className="h-4 w-4 rounded bg-muted animate-pulse" />

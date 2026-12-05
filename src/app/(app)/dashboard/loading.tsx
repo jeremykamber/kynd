@@ -4,7 +4,7 @@
  */
 export default function DashboardLoading() {
   return (
-    <div className="flex flex-col gap-8 max-w-4xl mx-auto w-full h-full animate-in fade-in duration-300">
+    <div className="flex flex-col gap-8 max-w-4xl mx-auto w-full h-full animate-in fade-in">
       {/* Headline skeleton */}
       <div className="flex flex-col gap-2">
         <div className="h-8 w-full max-w-64 rounded bg-muted animate-pulse" />

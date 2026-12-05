@@ -21,7 +21,7 @@ export function StepIndicator({ steps, currentStep, className, ...props }: StepI
             <div className="relative flex flex-col items-center">
               <div 
                 className={cn(
-                  "flex h-8 w-8 items-center justify-center rounded-full border-2 transition-colors duration-300 z-10 bg-background",
+                  "flex h-8 w-8 items-center justify-center rounded-full border-2 transition-colors duration-150 z-10 bg-background",
                   isCompleted ? "border-primary text-primary" : 
                   isCurrent ? "border-primary text-primary" : 
                   "border-muted text-muted-foreground"
@@ -49,7 +49,7 @@ export function StepIndicator({ steps, currentStep, className, ...props }: StepI
               {index < steps.length - 1 && (
                 <div 
                   className={cn(
-                    "absolute top-8 w-0.5 h-full -mb-4 transition-colors duration-300",
+                    "absolute top-8 w-0.5 h-full -mb-4 transition-colors duration-150",
                     isCompleted ? "bg-primary" : "bg-border/50"
                   )} 
                 />
@@ -57,14 +57,14 @@ export function StepIndicator({ steps, currentStep, className, ...props }: StepI
             </div>
             <div className="pt-1.5 pb-6 flex flex-col gap-1">
               <span className={cn(
-                "text-sm font-medium transition-colors duration-300",
+                "text-sm font-medium transition-colors duration-150",
                 (isCompleted || isCurrent) ? "text-foreground" : "text-muted-foreground"
               )}>
                 {step.title}
               </span>
               {step.description && (
                 <span className={cn(
-                  "text-sm transition-colors duration-300",
+                  "text-sm transition-colors duration-150",
                   (isCompleted || isCurrent) ? "text-muted-foreground" : "text-muted-foreground/60"
                 )}>
                   {step.description}

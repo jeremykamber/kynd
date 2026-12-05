@@ -1,13 +1,12 @@
 'use client'
 
-import { useState, useRef, useCallback, useEffect } from 'react'
+import { useState, useRef, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { usePersonaStore } from '@/ui/stores/personaStore'
 import { usePersonaFlow } from '@/ui/hooks/usePersonaFlow'
 
 import { SetupView } from './views/SetupView'
-import { MinimalCard } from '@/components/custom/MinimalCard'
 import { PersonaProfilePanel } from '@/components/custom/PersonaProfilePanel'
 import { PersonaSkeletonCard } from '@/components/custom/PersonaSkeletonCard'
 import { PersonaDetailSheet } from '@/components/custom/PersonaDetailSheet'
@@ -42,6 +41,14 @@ function batchTimestamp(createdAt: string): string {
 }
 
 /**
+ * Count label for a batch. The stored count is data, so it can be 1: a
+ * "1 personas" row is the kind of thing that makes the product look unfinished.
+ */
+function personaCount(count: number): string {
+    return `${count} ${count === 1 ? 'persona' : 'personas'}`
+}
+
+/**
  * Persona dashboard shell: routes between the setup form and the active
  * batch's persona grid. Owns the variant-generation flow (placeholders → server
  * stream → toast) and the persona detail sheet. Reads/writes the persona store
@@ -53,7 +60,6 @@ export function DashboardClient() {
     const [isDetailSheetOpen, setIsDetailSheetOpen] = useState(false)
     const [sheetDefaultTab, setSheetDefaultTab] = useState<"profile" | "chat" | "variant">("profile")
     const [pendingPersonaIds, setPendingPersonaIds] = useState<Set<string>>(new Set())
-    const [showSetup, setShowSetup] = useState(false)
     const [showExpandedFlow, setShowExpandedFlow] = useState(false)
     const batches = usePersonaStore((s) => s.batches)
     const activeRunIds = usePersonaStore((s) => s.activeGenerationRunIds)
@@ -67,19 +73,13 @@ export function DashboardClient() {
     const personaFlow = usePersonaFlow()
 
     // True when a generation is actively running (not completed or errored).
-    // Used to auto-exit the setup view and to gate the "New Batch" flow.
+    // The setup view is hidden while it runs; the batch list shows skeleton
+    // cards and the progress toast instead.
     const isGenerating = activeRunIds.length > 0 ||
         // Loose != catches both null and undefined — step is absent before/after clear
         (personaFlow.personaProgress?.step != null &&
          personaFlow.personaProgress.step !== 'DONE' &&
          personaFlow.personaProgress.step !== 'ERROR')
-
-    // Auto-exit setup view when generation starts — the batch list view
-    // handles active-visibility via skeleton cards + toast.
-    useEffect(() => {
-        if (!showSetup) return
-        if (isGenerating) setShowSetup(false)
-    }, [showSetup, isGenerating])
 
     const toastIdRef = useRef<string | number | null>(null)
 
@@ -193,9 +193,11 @@ export function DashboardClient() {
                         update.personas.forEach((realPersona, idx) => {
                             const placeholderId = placeholderIds[idx]
                             if (placeholderId) {
-                                const { id: _unusedId, ...personaData } = realPersona
                                 updatePersona(batchId, placeholderId, {
-                                    ...personaData,
+                                    ...realPersona,
+                                    // Keep the placeholder's id: the grid is keyed on it,
+                                    // and the server id would orphan the card mid-stream.
+                                    id: placeholderId,
                                     variantOf: { id: referencePersona.id, name: referencePersona.name },
                                 })
                                 completedCount++
@@ -272,8 +274,9 @@ export function DashboardClient() {
         [insertPersonasAfter, updatePersona],
     )
 
-    // Skip setup view when generation is active — batch list shows skeleton cards instead
-    const showSetupView = (batches.length === 0 || showSetup) && !isGenerating && !activeBatchId
+    // The setup form is the first-run state: no batches, nothing generating, and
+    // no batch open. `/dashboard/new` is the other way in.
+    const showSetupView = batches.length === 0 && !isGenerating && !activeBatchId
 
     const progressPercent = personaFlow.personaProgress
         ? personaFlow.personaProgress.step === 'BRAINSTORMING_PERSONAS'
@@ -292,11 +295,11 @@ export function DashboardClient() {
     return (
         <>
             {showSetupView ? (
-                <div className="animate-in fade-in duration-500">
-                    <SetupView personaFlow={personaFlow} onBack={batches.length > 0 ? () => setShowSetup(false) : undefined} />
+                <div className="animate-in fade-in">
+                    <SetupView personaFlow={personaFlow} />
                 </div>
             ) : (
-                <div className="flex flex-col gap-8 animate-in fade-in duration-500">
+                <div className="flex flex-col gap-8 animate-in fade-in">
                     <div className="flex flex-wrap items-start justify-between gap-3">
                         <h1 className="text-3xl font-semibold tracking-tight">Personas</h1>
                         <DropdownMenu>
@@ -396,7 +399,7 @@ export function DashboardClient() {
                                                     className="min-w-0"
                                                 />
                                                 <span className="text-sm text-muted-foreground">
-                                                    {batch.personas.length} personas ·{' '}
+                                                    {personaCount(batch.personas.length)} ·{' '}
                                                     {batch.source === 'interviews'
                                                         ? 'from interviews'
                                                         : 'from description'}
@@ -449,7 +452,7 @@ export function DashboardClient() {
                                     )}
                                 </div>
                                 <p className="text-sm text-muted-foreground">
-                                    {activeBatch.personas.length} personas ·{' '}
+                                    {personaCount(activeBatch.personas.length)} ·{' '}
                                     {activeBatch.source === 'interviews'
                                         ? 'from interviews'
                                         : 'Generated from description'}
@@ -538,7 +541,7 @@ export function DashboardClient() {
                             <h3 className="text-xl font-semibold tracking-tight">Generation Complete</h3>
 
                             <p className="text-sm text-muted-foreground text-center text-balance">
-                                {personaFlow.personaProgress.personas?.length ?? 0} personas created from your target profile.
+                                {personaCount(personaFlow.personaProgress.personas?.length ?? 0)} created from your target profile.
                             </p>
 
                             <div className="flex flex-col sm:flex-row gap-3 w-full pt-2">
@@ -548,7 +551,6 @@ export function DashboardClient() {
                                             setActiveBatch(personaFlow.lastCompletedBatchId)
                                         }
                                         personaFlow.handleClearProgress()
-                                        setShowSetup(false)
                                     }}
                                     className="flex-1 inline-flex h-10 items-center justify-center gap-2 rounded-md bg-primary px-5 text-sm font-semibold text-primary-foreground transition-colors hover:bg-primary/90"
                                 >

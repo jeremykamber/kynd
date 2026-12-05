@@ -85,14 +85,14 @@ function AnalysisCard({ analysis }: { analysis: ArtifactAnalysis }) {
           <div className="flex flex-wrap items-center gap-x-4 gap-y-1 text-xs font-mono tabular-nums text-muted-foreground">
             <span className="flex items-center gap-1 min-w-0">
               <SourceIcon className="h-3 w-3 shrink-0" />
-              <span className="truncate">{sourceText}</span>
+              <span className="truncate" title={sourceText || undefined}>{sourceText}</span>
             </span>
             <span className="flex items-center gap-1">
               <UsersIcon className="h-3 w-3" />
-              {analysis.personaCount} personas
+              {analysis.personaCount} {analysis.personaCount === 1 ? 'persona' : 'personas'}
             </span>
             {analysis.batchName && (
-              <span>Batch: {analysis.batchName}</span>
+              <span className="min-w-0 max-w-full break-words">Batch: {analysis.batchName}</span>
             )}
             <span className="ml-auto flex items-center gap-1 whitespace-nowrap text-muted-foreground/70">
               <ClockIcon className="h-3 w-3 shrink-0" />
@@ -144,7 +144,7 @@ function AnalysisCard({ analysis }: { analysis: ArtifactAnalysis }) {
 }
 
 /** One-click smoke-test preset: verified URL + coherent goal/question. */
-export const TEST_ANALYSIS_PRESET = {
+const TEST_ANALYSIS_PRESET = {
   url: 'https://jobright.ai',
   businessGoal: 'Convince hiring managers and small business owners to sign up for the free AI recruiting assistant.',
   researchQuestion: 'Why doesn\'t the user get the free version?',
@@ -367,13 +367,18 @@ function NewAnalysisForm({
           <div className="flex flex-col gap-2 flex-1">
             <label htmlFor="batch-select" className="text-sm font-medium">Persona Batch</label>
             <Select value={selectedBatchId} onValueChange={setSelectedBatchId}>
-              <SelectTrigger id="batch-select">
+              {/* The trigger is `w-fit` by default and the batch label has no
+                  length limit, so a long label pushed the trigger past the card
+                  and off the screen. Cap it to the column and let the value
+                  clamp. */}
+              <SelectTrigger id="batch-select" className="w-full min-w-0">
                 <SelectValue placeholder="Select a batch" />
               </SelectTrigger>
               <SelectContent>
                 {batches.map((batch) => (
                   <SelectItem key={batch.id} value={batch.id}>
-                    {batch.label} — {batch.personas.length} personas
+                    {batch.label} — {batch.personas.length}{' '}
+                    {batch.personas.length === 1 ? 'persona' : 'personas'}
                   </SelectItem>
                 ))}
               </SelectContent>
@@ -639,7 +644,7 @@ function AnalysesPageContent() {
   }
 
   return (
-    <div className="flex flex-col gap-8 w-full h-full animate-in fade-in duration-500 pb-24 lg:pb-16">
+    <div className="flex flex-col gap-8 w-full h-full animate-in fade-in pb-24 lg:pb-16">
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="flex flex-col gap-2">
           <h1 className="text-3xl font-semibold tracking-tight">Analyses</h1>
@@ -721,7 +726,7 @@ function AnalysesPageContent() {
             <ClockIcon className="h-6 w-6 text-muted-foreground" />
           </div>
           <p className="text-base leading-relaxed text-muted-foreground max-w-sm">
-            No analyses yet. Click "Run New Analysis" above to get started.
+            No analyses yet. Click “Run New Analysis” above to get started.
           </p>
         </div>
       )}

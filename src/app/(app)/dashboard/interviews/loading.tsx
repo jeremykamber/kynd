@@ -5,7 +5,7 @@
  */
 export default function InterviewsLoading() {
   return (
-    <div className="flex flex-col gap-10 max-w-4xl mx-auto w-full animate-in fade-in duration-300">
+    <div className="flex flex-col gap-10 max-w-4xl mx-auto w-full animate-in fade-in">
       {/* Header */}
       <div className="flex flex-col gap-2">
         <div className="h-8 w-full max-w-96 rounded bg-muted animate-pulse" />
