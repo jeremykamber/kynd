@@ -18,7 +18,7 @@ colors:
   warning-foreground: oklch(0.76 0.14 24)
   border: oklch(0.2 0.01 265)
   input: oklch(0.2 0.01 265)
-  ring: oklch(0.25 0 0)
+  ring: oklch(0.6 0.02 265)
   sidebar: oklch(0.1 0.01 265)
   sidebar-foreground: oklch(0.9 0 0)
   sidebar-border: oklch(0.16 0.01 265)
@@ -425,7 +425,8 @@ When an action has irreversible downstream effects (e.g., an LLM call inferred n
 Actions that are secondary to the primary interaction are hidden at rest and revealed on row/card hover. This keeps the interface clean while making actions available exactly where they're needed.
 
 - **Visibility:** `opacity-0` at rest, `group-hover:opacity-100` on hover, 150ms opacity transition.
-- **Container:** The parent element must have `group` class. The action element receives `opacity-0 group-hover:opacity-100 transition-opacity duration-150`.
+- **Touch:** add `pointer-coarse:opacity-100`. A coarse pointer never hovers, so without it the action exists but cannot be reached on a phone.
+- **Container:** The parent element must have `group` class. The action element receives `opacity-0 group-hover:opacity-100 pointer-coarse:opacity-100 transition-opacity duration-150`.
 - **Usage:** Per-row toggles in diff dialogs, delete buttons on cards, inline actions in list items.
 - **Rationale:** Prevents visual noise while keeping actions one hover away. The user can scan the entire interface without being distracted by controls they don't need yet.
 
@@ -435,7 +436,7 @@ Actions that are secondary to the primary interaction are hidden at rest and rev
 
 - **Do** let surfaces separate by lightness alone — one OKLCH step between background, card, and raised surface is enough.
 - **Do** use Cerulean Blue sparingly: one element per viewport at most. If your eye lands on two blue elements, remove one.
-- **Do** give keyboard focus a visible ring with the `focus-ring` utility (`2px` foreground outline, `2px` offset). `--ring` is a surface tint; on its own it is too dark to read as focus.
+- **Do** give keyboard focus a visible ring. Shared primitives use `ring-ring`, drawn from `--ring` (`oklch(0.6 0.02 265)`, readable on both surfaces); marketing surfaces use the `focus-ring` utility (`2px` foreground outline, `2px` offset).
 - **Do** render all numeric data in Geist Mono with `font-variant-numeric: tabular-nums`.
 - **Do** use borders (thin, `1px`, Panel Edge) to define surface boundaries.
 - **Do** keep transitions at 150ms with `cubic-bezier(0.16, 1, 0.3, 1)` — snappy, no bounce, no drift.

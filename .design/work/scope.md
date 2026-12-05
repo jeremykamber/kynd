@@ -1,0 +1,65 @@
+No earlier design state was found. This is the first run: audit the screens a
+first-time user sees, in the order they see them.
+
+Surfaces a first-time user meets, in the order they meet them:
+
+- `src/app/(app)/dashboard/analyses/[id]/loading.tsx`
+- `src/app/(app)/dashboard/analyses/[id]/page.tsx`
+- `src/app/(app)/dashboard/analyses/loading.tsx`
+- `src/app/(app)/dashboard/analyses/page.tsx`
+- `src/app/(app)/dashboard/debates/loading.tsx`
+- `src/app/(app)/dashboard/debates/page.tsx`
+- `src/app/(app)/dashboard/generating/[runId]/page.tsx`
+- `src/app/(app)/dashboard/interviews/loading.tsx`
+- `src/app/(app)/dashboard/interviews/page.tsx`
+- `src/app/(app)/dashboard/layout.tsx`
+- `src/app/(app)/dashboard/loading.tsx`
+- `src/app/(app)/dashboard/new/page.tsx`
+- `src/app/(app)/dashboard/page.tsx`
+- `src/app/(marketing)/layout.tsx`
+- `src/app/(marketing)/page.tsx`
+- `src/app/globals.css`
+- `src/app/layout.tsx`
+- `src/components/custom/AnalysisPdfDocument.tsx`
+- `src/components/custom/AnalysisProvider.tsx`
+- `src/components/custom/AnalysisToaster.tsx`
+- `src/components/custom/CitationTooltip.tsx`
+- `src/components/custom/FeedbackButton.tsx`
+- `src/components/custom/FloatingAnalysisButton.tsx`
+- `src/components/custom/FlowDialog.tsx`
+- `src/components/custom/InlineRenamable.tsx`
+- `src/components/custom/MinimalCard.tsx`
+- `src/components/custom/PersonaAvatar.tsx`
+- `src/components/custom/PersonaDetailModal.tsx`
+- `src/components/custom/PersonaDetailSheet.tsx`
+- `src/components/custom/PersonaProfilePanel.tsx`
+- `src/components/custom/PersonaProgressToaster.tsx`
+- `src/components/custom/PersonaSkeletonCard.tsx`
+- `src/components/custom/PersonaSurveyForm.tsx`
+- `src/components/custom/PersonaTraitsSuggestionDialog.tsx`
+- `src/components/custom/RawThinkAloudSheet.tsx`
+- `src/components/custom/SimilarPersonaDialog.tsx`
+- `src/components/custom/StatusBadge.tsx`
+- `src/components/custom/StepIndicator.tsx`
+- `src/components/custom/ThinkingBlock.tsx`
+- `src/components/custom/ToasterProvider.tsx`
+- `src/components/ui/alert.tsx`
+- `src/components/ui/badge.tsx`
+- `src/components/ui/button.tsx`
+- `src/components/ui/card.tsx`
+- `src/components/ui/carousel.tsx`
+- `src/components/ui/dialog.tsx`
+- `src/components/ui/dropdown-menu.tsx`
+- `src/components/ui/hover-card.tsx`
+- `src/components/ui/input.tsx`
+- `src/components/ui/popover.tsx`
+- `src/components/ui/progress.tsx`
+- `src/components/ui/scroll-area.tsx`
+- `src/components/ui/select.tsx`
+- `src/components/ui/sheet.tsx`
+- `src/components/ui/slider.tsx`
+- `src/components/ui/tabs.tsx`
+- `src/components/ui/textarea.tsx`
+- `src/components/ui/tooltip.tsx`
+- `src/ui/dashboard/components/DashboardClient.tsx`
+- `src/ui/dashboard/components/NewBatchPage.tsx`

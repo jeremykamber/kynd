@@ -37,11 +37,11 @@ describe('FloatingAnalysisButton', () => {
     expect(router.push).toHaveBeenCalledWith('/dashboard/analyses?new=1')
   })
 
-  it('does not navigate when the user has no persona batches', () => {
+  it('does not offer a run before the user has a persona batch', () => {
     render(<FloatingAnalysisButton />)
 
-    fireEvent.click(screen.getByRole('button', { name: /run analysis/i }))
-
-    expect(router.push).not.toHaveBeenCalled()
+    // With nothing to run against the button is inert, so it is not rendered at
+    // all: floating over the setup form only covered its fields.
+    expect(screen.queryByRole('button', { name: /run analysis/i })).toBeNull()
   })
 })

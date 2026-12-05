@@ -5,7 +5,7 @@
  */
 export default function AnalysesLoading() {
   return (
-    <div className="flex flex-col gap-8 w-full h-full animate-in fade-in duration-300">
+    <div className="flex flex-col gap-8 w-full h-full animate-in fade-in">
       {/* Header */}
       <div className="flex flex-col gap-2">
         <div className="h-8 w-40 rounded bg-muted animate-pulse" />

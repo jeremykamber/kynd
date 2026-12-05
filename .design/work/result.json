@@ -1,0 +1,132 @@
+{
+  "outcome": "changed",
+  "prTitle": "fix(design): survive worst-case data and reach actions on touch",
+  "summary": "The dashboard's first-run screens failed on real data: emoji names broke the avatar initials, '1 personas' appeared in four places, a long batch name pushed the batch select off a 390px screen, and a long first name overflowed the fixed-height chat button. Every hover-revealed action — delete on three card types, rename — was unreachable by touch because Tailwind v4 gates `hover:` behind `(hover: hover)`, and keyboard focus was invisible app-wide because `--ring` was a surface tint. Fixes are scoped to those primitives and to the mobile/typography baselines in `globals.css`, plus the tests that assert them.",
+  "phases": [
+    {
+      "skill": "break-ui",
+      "found": [
+        "PersonaAvatar initials read name.split(' ').map(p => p[0]): '🦊 Fox' rendered '\\uFFFD F' (half a surrogate pair), an empty name rendered an empty circle, and a 404 avatar URL showed the browser's broken-image glyph.",
+        "'1 personas' in four places: the analyses card, the batch SelectItem, the dashboard batch card and the generation-complete dialog.",
+        "The new-analysis batch SelectTrigger is w-fit with nowrap content, so a long batch label pushed it past its card and off a 390px screen (measured: right edge clipped at the viewport).",
+        "The persona card's 'Chat with {first name}' button had a fixed h-10; a long first name wrapped and spilled out of the fixed height.",
+        "The analyses card printed a truncated artifact URL with no way to read the rest, and an unbounded 'Batch: …' label that could not wrap inside the flex row.",
+        "The floating 'Run Analysis' CTA rendered as an inert, disabled button floating over the setup form's fields on a first run."
+      ],
+      "fixed": [
+        "src/components/custom/PersonaAvatar.tsx — code-point-safe, letters-first initials with a '?' fallback, plus onError falling back from a broken image to initials.",
+        "src/components/custom/PersonaProfilePanel.tsx — min-h-10, py-2 and break-words on both card actions so a long name grows the button instead of overflowing it.",
+        "src/app/(app)/dashboard/analyses/page.tsx — '1 persona' plural, batch label wraps (min-w-0 break-words), title attribute on the truncated URL, w-full min-w-0 on the batch SelectTrigger, '1 persona' in the dropdown.",
+        "src/ui/dashboard/components/DashboardClient.tsx — personaCount() helper used by the batch card, the active-batch header and the completion dialog.",
+        "src/components/custom/FloatingAnalysisButton.tsx — not rendered until a persona batch exists.",
+        "src/app/(app)/dashboard/analyses/page.tsx — dropped an unnecessary `export` on TEST_ANALYSIS_PRESET (invalid Next page entry export) and replaced straight quotes in a visible string with typographic ones."
+      ],
+      "deferred": [
+        "Goals are capped at three per card with no 'show more'; the design deliberately keeps browse cards to decision-relevant facts.",
+        "The loading skeletons are hand-rolled animate-pulse divs rather than the shadcn Skeleton primitive; they are matched to the final layout and converting them changes nothing a user sees.",
+        "No dev-only ?data=worst switch was added: these surfaces read from IndexedDB, so the worst case was injected into the store directly (seed script, not committed) and no production switch was needed."
+      ]
+    },
+    {
+      "skill": "fix-layout-shift",
+      "found": [
+        "Measured cold-cache, Slow 4G, 4× CPU at 320/390/1440: /dashboard, /dashboard/analyses and /dashboard/interviews each reported CLS 0.0000, including with a seeded 6-persona batch and a 3-analysis list.",
+        "The marketing page reported CLS 0.0027 at 1440: the hero h1 loses one line when Geist replaces the fallback font, because max-w-[14ch] resolves against the fallback's digit width, moving the paragraph and buttons up 50px at ~2.1s."
+      ],
+      "fixed": [],
+      "deferred": [
+        "The 0.0027 hero shift: 40× below the 0.1 'good' threshold, and the only fix (a fixed length instead of 14ch) would move where the hero breaks on the real font. No video recorded because no fix was applied."
+      ]
+    },
+    {
+      "skill": "mobile-native",
+      "found": [
+        "Hover-revealed actions were unreachable by touch: the delete control on persona, batch and analysis cards (DESTRUCTIVE_CARD_CONTROL_CLASS) and the rename pencil in InlineRenamable stayed at opacity-0, because Tailwind v4 compiles hover: behind @media (hover: hover).",
+        "No touch baseline: the iOS/Android tap-highlight flash was not suppressed, there was no touch-action: manipulation (double-tap wait), and button text could be selected by long-press.",
+        "Inputs and textareas render at 14px (text-sm), so iOS Safari zooms the page on focus and never zooms back.",
+        "No theme-color, so the phone's status bar took the browser default instead of the app background."
+      ],
+      "fixed": [
+        "src/lib/utils.ts — pointer-coarse:opacity-100 on DESTRUCTIVE_CARD_CONTROL_CLASS; src/components/custom/InlineRenamable.tsx — same on the rename control.",
+        "src/app/globals.css — -webkit-tap-highlight-color: transparent, -webkit-text-size-adjust: 100%, touch-action: manipulation on links/buttons/role=button, user-select: none on controls, and an :active opacity so press feedback is not lost.",
+        "src/app/globals.css — 16px for input/textarea/select under (pointer: coarse), unlayered so Tailwind's text-sm cannot beat it.",
+        "src/app/layout.tsx — viewport export with themeColor #090a0e (the app background) and width/initialScale.",
+        "DESIGN.md — the hover-reveal section now says the touch rule is part of the pattern."
+      ],
+      "deferred": [
+        "The destructive control stays 24×24 on touch, below the 44px target guideline; enlarging it needs a real-device check for accidental taps near the card edge.",
+        "viewport-fit=cover plus safe-area insets was not added: the bottom tab bar already pads for the home indicator, nothing handles a landscape notch, and enabling cover without insets is worse than leaving it off."
+      ]
+    },
+    {
+      "skill": "review-animations",
+      "found": [
+        "transition-all on the shared Button base and on the Progress indicator (an escalation trigger).",
+        "Button had no :active press state, and the global lack of one was hidden by the OS tap highlight (which I removed).",
+        "Page and skeleton entrances ran at 300–500ms; the standards cap UI motion at 300ms.",
+        "The app used Tailwind's stock easing while DESIGN.md specifies cubic-bezier(0.16, 1, 0.3, 1); --ease-out was overridden but bare transition-* utilities read --default-transition-timing-function, so nothing changed until both were set.",
+        "No prefers-reduced-motion handling anywhere.",
+        "StepIndicator colour transitions ran at 300ms against a 150ms system."
+      ],
+      "fixed": [
+        "src/components/ui/button.tsx — explicit transition property list, duration-150, active:scale-[0.98], disabled:active:scale-100; removed the variant-level transition-colors/transition-all overrides.",
+        "src/components/ui/progress.tsx — transition-transform duration-150 instead of transition-all.",
+        "Seven loading/page entrance fades reduced to the 150ms default: dashboard, analyses, interviews and debates loading.tsx, DashboardClient, the analyses list.",
+        "src/app/globals.css — --ease-out and --default-transition-timing-function both set to cubic-bezier(0.16, 1, 0.3, 1); verified in a production build (computed transition-timing-function).",
+        "src/app/globals.css — prefers-reduced-motion removes .animate-in/.animate-out and the press scale, and keeps the opacity-only loading pulses.",
+        "src/components/custom/StepIndicator.tsx — duration-300 → duration-150 on four colour transitions."
+      ],
+      "deferred": [
+        "The analysis detail page keeps its 500ms entrance fade: that file carries pre-existing lint errors (set-state-in-effect on its hydration gate, an `as any`) and touching it pulls unrelated debt into a design diff.",
+        "FlowDialog and the debates page keep 500ms entrances: the dialog value is the documented modal exception, and the debates page file also carries pre-existing `as any` lint debt."
+      ]
+    },
+    {
+      "skill": "emil-design-eng",
+      "found": [
+        "Keyboard focus was invisible app-wide: --ring was oklch(0.25 0 0) — a surface tint — and every shared control's focus-visible:ring-ring drew it on a 0.145 background. DESIGN.md already knew this and answered it with a marketing-only focus-ring utility.",
+        "DashboardClient held dead state: showSetup was never set to true, so the effect that reset it never fired (and tripped a React lint error).",
+        "The inert floating CTA was both a mobile overlap and a disabled-state smell.",
+        "The Button focus ring was 1px, which is thin for a keyboard indicator even once the colour reads."
+      ],
+      "fixed": [
+        "src/app/globals.css — --ring is oklch(0.6 0.02 265); Button focus ring 1px → 2px; DESIGN.md colour and do-list updated so the doc and the token agree.",
+        "src/ui/dashboard/components/DashboardClient.tsx — removed the showSetup state, the effect that reset it, and two now-dead setShowSetup calls; showSetupView is simply 'no batches, nothing generating, no batch open'.",
+        "src/components/custom/FloatingAnalysisButton.tsx — the CTA no longer has a disabled variant, because it no longer exists in a disabled state."
+      ],
+      "deferred": [
+        "StatusBadge variants keep their hover: styles although the element is not interactive; they are dead hover rules on a non-hoverable component, invisible either way.",
+        "The delete dialog's Cancel/Delete buttons are h-9 (36px), below the 44px touch target; a size change across dialogs is a separate pass.",
+        "Pre-existing lint debt left alone: `any` in the analyses detail page and the DashboardClient test file, unused declarations on the report page, and unused `loading-bar` keyframes in globals.css."
+      ]
+    }
+  ],
+  "reviewGuide": [
+    "src/app/globals.css — read the base layer and the two @theme blocks first: the mobile baseline, reduced-motion rule, --ring and the easing tokens are the app-wide part of this diff.",
+    "src/app/layout.tsx — the new viewport export (theme color only; no zoom disabling).",
+    "src/lib/utils.ts and src/components/custom/InlineRenamable.tsx — the two pointer-coarse reveals.",
+    "src/components/custom/PersonaAvatar.tsx — initials and image fallback, then src/components/custom/__tests__/PersonaAvatar.test.tsx for the worst-case names.",
+    "src/components/custom/PersonaProfilePanel.tsx — the two card actions (min-h-10, plural-safe labels).",
+    "src/components/custom/FloatingAnalysisButton.tsx — the CTA now renders only when it can act, and test/dashboard-navigation.spec.ts asserts the absence.",
+    "src/app/(app)/dashboard/analyses/page.tsx — AnalysisCard metadata (plural, wrapping batch label, title on the URL) and the batch SelectTrigger.",
+    "src/ui/dashboard/components/DashboardClient.tsx — personaCount(), the removed dead showSetup state, and shorter entrance fades.",
+    "DESIGN.md — the three lines that changed so the document still describes the code."
+  ],
+  "risk": "medium",
+  "tradeoffs": [
+    "16px inputs on touch contradict the 14px control size in DESIGN.md's type scale; the alternative is an iOS zoom that crops the layout until the user pinches back. Who pays: desktop is unaffected, phone users see slightly larger field text.",
+    "--ring at oklch(0.6) adds a visible grey ring to every focused control where there was none. Focus becomes discoverable, but surfaces nobody asked to restyle now change on keyboard use.",
+    "Hiding the floating CTA until a batch exists removes a workflow hint from the first-run screen. Who pays: a brand-new user no longer sees the Run Analysis affordance before creating personas; the setup form explains the flow and the CTA appears with the batch.",
+    "The new default transition curve changes the feel of every transition in the app, not just the ones edited here. It matches DESIGN.md, but any component tuned against Tailwind's old curve will now decelerate harder.",
+    "Pluralising copy and removing the disabled CTA required editing three tests (one assertion removed, several added). The copy is now correct, but the specs are tied to exact strings.",
+    "Removing the dead showSetup state is a small refactor inside a design diff. It is provably unreachable code, covered by DashboardClient.test.tsx, but a reviewer must trust that grep."
+  ],
+  "notVerified": [
+    "Real iOS and Android hardware. The pointer-coarse reveal, 16px inputs and status-bar colour were verified in Chromium with hasTouch and a matching (pointer: coarse) media query; sticky hover, tap latency, safe areas and the software keyboard need a device.",
+    "No before/after video for layout shift: no fix was applied, because the only measured shift (marketing hero, 0.0027) was below the threshold and its fix would change the hero's line breaks. The measurements were PerformanceObserver runs in a throwaway script, not committed.",
+    "The live LLM pipelines (bun scripts/verify-output.ts) were not run: this pass changes no prompt, schema or pipeline. The browser verification (E2E_PORTS=3215 bun scripts/verify-app.ts) did run and passed.",
+    "The full vitest suite was not run end to end; the affected unit files and three browser specs were, plus a production `next build`.",
+    "No accessibility audit with a screen reader or axe: the focus-ring change and the touch work are code-verified only."
+  ],
+  "logEntry": "## 2026-12-05 — first run: the screens a new user meets\n\n**Surfaces.** Marketing page and shell; dashboard shell, persona grid, persona\ncard, batch cards; analyses list, analysis card, new-analysis form; loading\nskeletons; shared primitives (`button`, `progress`, `PersonaAvatar`), root\nlayout and `globals.css`.\n\n**break-ui — what broke with real data.**\n\n1. `PersonaAvatar` initials read `name.split(' ').map(part => part[0])`. A name\n   that starts with an emoji is a surrogate pair, so `🦊 Fox` rendered `�F`.\n   An empty name rendered an empty circle, and a 404 avatar URL showed the\n   browser's broken-image glyph. Fixed: code-point-safe, letters-first initials\n   with a `?` fallback, plus an `onError` fall back to initials. New unit test\n   `src/components/custom/__tests__/PersonaAvatar.test.tsx`.\n2. The persona card's \"Chat with {first name}\" button had a fixed `h-10`. A long\n   first name wrapped and spilled out of the fixed height. Fixed: `min-h-10` and\n   `break-words` on both card actions so the pair stays level.\n3. \"1 personas\" in four places: the analyses card, the batch `<SelectItem>`, the\n   dashboard batch card and the generation-complete dialog. Fixed with a\n   `personaCount()` helper and inline plurals.\n4. The new-analysis batch `SelectTrigger` is `w-fit` with nowrap content, so a\n   long batch label pushed it past the card and off a 390px screen. Fixed:\n   `w-full min-w-0` on that trigger only.\n5. A truncated artifact URL had no way to read the rest. Fixed: `title`.\n6. The floating \"Run Analysis\" CTA rendered disabled, floating over the setup\n   form's own fields on a first run. Fixed: it is not rendered without a batch\n   (and the covering spec now asserts that).\n\n**fix-layout-shift — measured, nothing worth fixing.** Cold cache, Slow 4G,\n4× CPU, at 320/390/1440: `/dashboard`, `/dashboard/analyses` and\n`/dashboard/interviews` measured CLS 0.0000. The marketing page measured 0.0027\nat 1440 because the hero `h1` loses one line when Geist replaces the fallback\nfont (the `14ch` measure resolves against the fallback's digit width). Left\nalone deliberately: it is 40× below the 0.1 \"good\" threshold, and replacing `ch`\nwith a fixed length to stop it would change where the hero breaks. No video\nrecorded, because no fix was applied.\n\n**mobile-native — five fixes, none verifiable without hardware.**\n\n1. Every hover-revealed control was unreachable by touch: the delete control on\n   persona, batch and analysis cards, and the rename pencil. In Tailwind v4\n   `hover:` compiles behind `@media (hover: hover)`, so on a phone these stayed\n   at `opacity-0`. Fixed: `pointer-coarse:opacity-100`, recorded in DESIGN.md.\n2. No touch baseline in `globals.css`: the tap-highlight flash, the double-tap\n   wait (no `touch-action: manipulation`), and long-press text selection on\n   controls. Fixed, with an `:active` opacity so removing the highlight does not\n   remove all feedback.\n3. Inputs at 14px zoom the page on iOS focus and never zoom back. Fixed: 16px\n   for `input, textarea, select` under `(pointer: coarse)` only, unlayered so\n   the `text-sm` utility cannot beat it.\n4. No `theme-color`, so the phone's status bar showed browser default. Fixed:\n   `viewport` export in the root layout, `#090a0e` (the app background).\n5. `Next`'s `no-img-element` on the avatar stays: the project has no `Avatar`\n   primitive and adding one needs a dependency install (`package.json`,\n   `bun.lock` are forbidden paths here).\n\n**review-animations — four fixes, one of them app-wide.**\n\n1. `transition-all` on the shared Button base and on the Progress indicator.\n   Fixed: explicit property lists.\n2. No press state on Button. Fixed: `active:scale-[0.98]`, disabled at 150ms.\n3. Entrances ran 300–500ms; the standard is under 300ms for UI. Fixed: 150ms\n   (the Tailwind default) on seven page and skeleton entrances.\n4. `--ease-out` was Tailwind's weak stock curve while DESIGN.md specifies\n   expo-out. Fixed by overriding both `--ease-out` and\n   `--default-transition-timing-function`, because bare `transition-*` utilities\n   read the latter. Verified in a production build: computed timing function is\n   `cubic-bezier(0.16, 1, 0.3, 1)`.\n5. No `prefers-reduced-motion` handling. Fixed for entrances and the press\n   scale; the opacity-only loading pulses are kept on purpose, because removing\n   them leaves a frozen screen with no loading signal.\n6. `StepIndicator` colour transitions at 300ms → 150ms.\n\n**emil-design-eng — the invisible one.** The focus ring was invisible\napp-wide: `--ring` was `oklch(0.25 0 0)`, a surface tint, and every shared\ncontrol's `focus-visible:ring-ring` drew it against a `0.145` background.\nDESIGN.md knew this (\"too dark to read as focus\") and answered it with a\nmarketing-only `focus-ring` utility. Fixed at the token: `--ring` is now\n`oklch(0.6 0.02 265)`, Button ring 1px → 2px, and DESIGN.md updated. Also\nremoved dead state in `DashboardClient` (`showSetup` was only ever set false, so\nthe effect that \"reset\" it never fired) which cleared a React lint error.\n\n**Deliberately not fixed.** The analysis detail page keeps its 500ms entrance\nfade: that file carries pre-existing lint errors (`set-state-in-effect` on its\nhydration gate, an `as any`) and dragging them into a design diff is a separate\njob. `FlowDialog` and the debates page also keep 500ms; the dialog value is the\ndocumented modal exception. Loading skeletons stay hand-rolled `animate-pulse`\ndivs rather than the shadcn `Skeleton` primitive — they are matched to the final\nlayout and swapping them is a refactor with no visible result. The 24×24\ndestructive control is still below the 44px touch-target guideline; enlarging it\nneeds a real-device pass to judge accidental taps.\n\n**Doubt for the next run.** No fix was verified on real hardware. The\n`pointer-coarse` reveal, the 16px inputs and the status-bar colour were checked\nin Chromium with `hasTouch` and `(pointer: coarse)` matching, which is emulation,\nnot a phone. A hardware pass should also decide whether `viewport-fit=cover`\nplus safe-area insets are worth it: the bottom tab bar already pads for the home\nindicator, but nothing handles a landscape notch, and `viewport-fit=cover` was\nleft out because adding it without insets is worse than not adding it."
+}

@@ -67,7 +67,13 @@
     --warning-foreground: oklch(0.76 0.14 24);
     --border: oklch(0.25 0.008 265);
     --input: oklch(0.25 0.008 265);
-    --ring: oklch(0.25 0 0);
+    /*
+     * Focus ring. Reads against both the background and the panel surface, so
+     * `ring-ring` (used by the shared Button, Input, Textarea and Select) is a
+     * visible focus indicator. A surface tint here made keyboard focus
+     * invisible on the dark theme.
+     */
+    --ring: oklch(0.6 0.02 265);
     --sidebar: oklch(0.145 0.008 265);
     --sidebar-foreground: oklch(0.85 0 0);
     --sidebar-primary: var(--primary);
@@ -120,6 +126,16 @@
  */
 @theme {
     --leading-display: 1.05;
+
+    /*
+     * Snappy decelerating curve from DESIGN.md (expo-out). Tailwind's stock
+     * default is much weaker, so both the `ease-out` utility and the bare
+     * `transition-*` utilities (which read the default timing function) get the
+     * design system's curve and 150ms.
+     */
+    --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+    --default-transition-timing-function: cubic-bezier(0.16, 1, 0.3, 1);
+    --default-transition-duration: 150ms;
 }
 
 /*
@@ -128,11 +144,9 @@
  * Typography). Anything a user reads as a sentence uses the body role.
  */
 /*
- * Focus ring. `--ring` (oklch 0.25) is a surface tint, so `ring-ring` renders
- * an invisible focus state on the dark theme. This utility draws one visible
- * outline from the foreground token, outside the element, without touching
- * layout. Marketing surfaces use it; the app-wide ring token is tracked
- * separately (see DESIGN.md).
+ * Focus ring utility. `focus-ring` draws a 2px foreground outline outside the
+ * element without touching layout. Marketing surfaces use it; app components
+ * use the shared `--ring` token, which is now a visible mid-grey.
  */
 @utility focus-ring {
     &:focus-visible {
@@ -157,7 +171,47 @@
      * own text-size setting. The scale lives in DESIGN.md → Typography. */
     html {
         font-size: 100%;
+        /* No font inflation when a phone turns to landscape. */
+        -webkit-text-size-adjust: 100%;
+        /* The translucent flash iOS and Android paint over a tapped element is
+         * the loudest "this is a website" tell, and it hides the app's own
+         * press states. Replaced by the :active rule below. */
+        -webkit-tap-highlight-color: transparent;
     }
+
+    /*
+     * Touch baseline. `touch-action: manipulation` drops the double-tap-to-zoom
+     * wait, so a tap responds on the next frame. Press feedback is opacity only
+     * — cheap, works on every surface, and does not fight the transitions a
+     * component already defines.
+     */
+    a,
+    button,
+    [role="button"] {
+        touch-action: manipulation;
+    }
+
+    button,
+    [role="button"] {
+        -webkit-user-select: none;
+        user-select: none;
+    }
+
+    a:active,
+    button:active:not(:disabled),
+    [role="button"]:active {
+        opacity: 0.9;
+    }
+
+    /*
+     * iOS Safari zooms the page when focus lands on a control whose text is
+     * under 16px, and never zooms back out. Desktop keeps the 14px control
+     * size from the type scale; coarse pointers get the readable minimum.
+     * Never `user-scalable=no`. See mobile-native §4.
+     *
+     * Unlayered on purpose: Tailwind's `text-sm` utility on the inputs would
+     * beat a base-layer rule, and the zoom would come back.
+     */
 
     * {
         @apply border-border outline-ring/50;
@@ -165,6 +219,34 @@
 
     body {
         @apply bg-background text-foreground;
+    }
+}
+
+@media (pointer: coarse) {
+
+    input,
+    textarea,
+    select {
+        font-size: 16px;
+    }
+}
+
+/*
+ * Reduced motion. The app's motion is entrance fades, a press scale and
+ * opacity-only loading pulses. Entrances and press movement are dropped; the
+ * opacity-only indicators stay, because they carry loading state and taking
+ * them away leaves a user staring at a frozen screen.
+ */
+@media (prefers-reduced-motion: reduce) {
+    .animate-in,
+    .animate-out {
+        animation: none;
+    }
+
+    a:active,
+    button:active:not(:disabled),
+    [role="button"]:active {
+        transform: none;
     }
 }
 

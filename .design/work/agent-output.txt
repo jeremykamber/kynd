@@ -1,0 +1,33 @@
+Warning: No project session found with id 'design-20261205-1223'; creating a new session with that id.
+[pi-reasonix] Loaded. cache=on cost=on metrics=on
+Done. Outcome: **changed** — one reviewable diff, 22 files, deliverables in `.design/work/`.
+
+## What I fixed
+
+| Phase | The finding that mattered |
+| --- | --- |
+| `break-ui` | Emoji-first names rendered `�F` in the avatar; a 404 avatar showed a broken-image icon; "1 personas" in four places; a long batch label pushed the new-analysis selector off a 390px screen; a long first name overflowed the fixed-height chat button |
+| `fix-layout-shift` | Nothing. Measured cold-cache, Slow 4G, 4× CPU at 320/390/1440: CLS 0.0000 on all three dashboard routes. Marketing hero 0.0027 from the font swap — 40× below threshold, so left alone |
+| `mobile-native` | Every hover-revealed action was unreachable by touch (Tailwind v4 gates `hover:` behind `(hover: hover)`); no tap baseline; 14px fields zoomed the page on iOS; no status-bar colour |
+| `review-animations` | `transition-all` on Button and Progress; no press state; 300–500ms entrances; stock easing instead of the `DESIGN.md` curve; no reduced-motion path |
+| `emil-design-eng` | Keyboard focus was invisible app-wide (`--ring` was a surface tint); dead `showSetup` state in the dashboard shell |
+
+## Verified, not claimed
+
+```
+npx tsc --noEmit                        clean
+bun run build                           green
+bunx vitest run <4 affected unit files> 39 passed
+E2E_PORTS=4370... 3 browser specs       27 passed
+E2E_PORTS=3215 bun scripts/verify-app   PASS / PASS
+production build, computed styles       cubic-bezier(0.16, 1, 0.3, 1); theme-color #090a0e; no overflow at 320/390/1440
+```
+
+Three tests were updated to the new contract and none weakened (one assertion replaced by two, plus a new avatar test). No forbidden path touched.
+
+## What needs you
+
+Two things I could not settle here, both in `notVerified`:
+
+1. **A hardware pass.** The touch fixes were checked in Chromium with `hasTouch` and a matching `(pointer: coarse)` query — emulation, not a phone. That pass should also decide whether `viewport-fit=cover` plus notch insets is worth adding; I left it off because enabling cover without insets is worse than not adding it.
+2. **Pre-existing lint debt I deliberately did not pull in:** `set-state-in-effect` on the analysis detail page's hydration gate, `as any` in that page and the DashboardClient test mocks, and unused `loading-bar` keyframes. Touching the detail page dragged five errors into the diff, so I reverted my cosmetic change there and recorded it as deferred.

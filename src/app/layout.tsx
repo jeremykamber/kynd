@@ -1,4 +1,4 @@
-import type { Metadata } from 'next';
+import type { Metadata, Viewport } from 'next';
 import { Geist, Geist_Mono } from 'next/font/google';
 import './globals.css';
 import Script from 'next/script';
@@ -19,6 +19,17 @@ const geistMono = Geist_Mono({
 export const metadata: Metadata = {
   title: 'Kynd',
   description: 'AI-driven persona generation and analysis.',
+};
+
+/**
+ * The interface is dark-only, so the status bar and browser chrome take the
+ * background colour. `#090a0e` is oklch(0.145 0.008 265) — the app background —
+ * not the brand blue, so the bar reads as part of the page on a phone.
+ */
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  themeColor: '#090a0e',
 };
 
 /**
