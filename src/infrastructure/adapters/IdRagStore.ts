@@ -13,20 +13,9 @@
  * `formatRetrievedContext`, typically via IdRagService.
  */
 import { Persona } from "@/domain/entities/Persona";
+import type { Chunk, RetrievalResult } from "@/domain/dtos/IdRagChunk";
+import type { IdRagStorePort } from "@/domain/ports/IdRagStorePort";
 import { ngramFingerprint, cosineSimilarity } from "@/lib/ngramUtils";
-
-export interface Chunk {
-  id: string;
-  personaId: string;
-  text: string;
-  chunkType: "backstory" | "interview";
-  metadata: Record<string, unknown>; // emotionalTone, topic for backstory; signalTypes, sourceInterviewId for interview
-}
-
-export interface RetrievalResult {
-  chunk: Chunk;
-  score: number;
-}
 
 export function detectTone(text: string): "positive" | "negative" | "neutral" | "mixed" {
   const lower = text.toLowerCase();
@@ -121,7 +110,7 @@ export function chunkBackstory(personaId: string, backstory: string): Chunk[] {
   return chunks;
 }
 
-export class IdRagStore {
+export class IdRagStore implements IdRagStorePort {
   private chunks: Map<string, Chunk[]> = new Map();
 
   /** Replace a persona's chunks with the result of chunking their backstory. */

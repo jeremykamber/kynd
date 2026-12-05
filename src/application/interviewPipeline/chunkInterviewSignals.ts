@@ -1,5 +1,5 @@
 import { ExtractedInterviewSignals, ExtractedSignal } from "@/domain/dtos/InterviewSignals";
-import { Chunk } from "@/infrastructure/adapters/IdRagStore";
+import type { Chunk } from "@/domain/dtos/IdRagChunk";
 
 type SignalCategoryKey =
   | "painPoints"

@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { IdRagStore, type Chunk } from "../IdRagStore";
+import { IdRagStore } from "../IdRagStore";
+import type { Chunk } from "@/domain/dtos/IdRagChunk";
 import type { Persona } from "@/domain/entities/Persona";
 
 const makePersona = (overrides: Partial<Persona> = {}): Persona => ({
