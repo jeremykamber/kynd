@@ -123,3 +123,51 @@ principle behind it, what was verified, and what remains uncertain.
   `AnalysisLogger` directly; both want a port. `ClaimLedgerAdapter.parseJson` returns `unknown`,
   which a JSON parser must. `GeneratePersonasFromInterviewsUseCase` had a dead
   `unsuccessfulExtractions` variable; deleted in 19040e1.
+
+## 2026-12-05 — give ID-RAG and analysis logging domain ports
+
+- **Commit(s):** 74dfb25, 76c923f
+- **Area:** `src/domain/dtos/IdRagChunk.ts`, `src/domain/ports/IdRagStorePort.ts`,
+  `src/domain/ports/AnalysisLogPort.ts`, `src/application/interviewPipeline/chunkInterviewSignals.ts`,
+  `src/application/usecases/GeneratePersonasFromInterviewsUseCase.ts`,
+  `src/application/usecases/AnalyzeArtifactUseCase.ts`, `src/infrastructure/adapters/IdRagStore.ts`,
+  `src/infrastructure/adapters/IdRagService.ts`, `src/infrastructure/AnalysisLogger.ts`, callers and scripts.
+- **Smell(s):** layer violation in both directions of the same knowledge. `application` imported
+  `IdRagStore` for a type and for two methods, and imported `AnalysisLogger` for the concrete sink.
+  The same `Chunk` shape had its home in the adapter that happened to store it.
+- **Change:** `Chunk` and `RetrievalResult` now live in `domain/dtos/IdRagChunk.ts`.
+  `IdRagStorePort` states the two operations the interview pipeline uses — `chunkBackstory` and
+  `ingestChunks` — and `IdRagStore` implements it; retrieval and formatting stay adapter concerns.
+  `AnalysisLogPort` states `trace`/`info`/`warn`/`error`, `AnalysisLogger` implements it, and
+  `AnalyzeArtifactUseCase` takes the logger through its constructor instead of calling
+  `AnalysisLogger.forRun` itself. The three production callers pass the run logger they already
+  hold; the use case still receives `runId` in options only to tag the LLM calls it makes.
+- **Why:** dependencies point inward. A port names a capability, so the use case no longer knows
+  which class stores chunks or where log lines go. That removes two of the five depcruise warnings
+  and the only remaining production edges from `application` to `infrastructure`.
+- **Design-it-twice:** for ID-RAG, (A) move only the chunk type inward and keep the `IdRagStore`
+  import, versus (B) declare a port and move the type. (A) would swap one infrastructure import for
+  another and leave the edge; (B) removes the edge, and the port is two methods, so it costs one
+  small interface for one fewer outward dependency. For logging, (A) inject the per-run logger
+  object, versus (B) inject a `forRun(runId)` factory. (A) won because callers already create the run
+  logger for start/end lines, and the use case should not need to know that run IDs index a registry.
+  The cost is one constructor parameter at every construction site; the benefit is that the sink is
+  explicit and a test can pass a silent one.
+- **Verified:** `bun run test` 107 files / 732 tests passed. `bun run release` passed (`next build`
+  plus the same suite). `tsc --noEmit` clean. `depcruise src` went from 5 warnings to 2; both
+  survivors are integration tests that deliberately wire the real adapter. The focused suites for
+  `src/application/usecases`, `IdRagStore.test.ts` and `LlmServiceTitle.test.ts` were green at each
+  commit.
+- **Doubts / trade-offs:** `chunkBackstory` is a pure function that the store currently exposes for
+  the pipeline. If a later run moves chunking into `domain` or the interview pipeline, the port can
+  shrink to `ingestChunks` and the use case can call the pure function directly. That is the deeper
+  end state; this run keeps the call shape so the existing mock keeps proving the same behavior.
+  `silentLogger` is a no-op test helper: the tests never asserted log output, so no assertion was
+  removed. If a future test should assert a log line, give it a recording stub instead.
+- **Noticed, not fixed:** `src/actions/analyzeArtifactAction.ts` carries pre-existing lint debt (an
+  unused `PersonaResponse` import, `any` stream values, and three empty catch blocks) and
+  `scripts/benchmark.ts` plus `src/app/api/vps/analyze/route.ts` have pre-existing `any` uses. This
+  run touched one line in each caller; it did not introduce those findings. Fixing the empty catch
+  blocks would change error handling, so they wait for an owner-approved cleanup. `IdRagService`
+  still imports `AnalysisLogger` directly, which is legal inside `infrastructure`; it would use the
+  log port only if it ever moved inward.
