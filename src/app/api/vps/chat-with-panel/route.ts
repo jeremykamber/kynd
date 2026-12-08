@@ -28,15 +28,10 @@ export async function POST(req: NextRequest) {
         controller.close();
       } catch (error) {
         console.error("[chat-with-panel] Stream error:", error);
-        controller.enqueue(
-          encoder.encode(
-            JSON.stringify({
-              step: "ERROR",
-              error: (error as Error).message,
-            }),
-          ),
-        );
-        controller.close();
+        // Signal a failed stream instead of writing an error object into the
+        // text body. Enqueuing JSON made the chat bubble render the raw
+        // `{"step":"ERROR",...}` frame as if the model had said it.
+        controller.error(error);
       }
     },
   });

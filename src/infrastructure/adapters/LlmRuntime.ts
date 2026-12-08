@@ -71,7 +71,7 @@ export interface LlmRuntime {
      */
     createChatCompletionStream(
         messages: ChatMessage[],
-        options?: Omit<CompletionOptions, "disableReasoning">,
+        options?: CompletionOptions,
     ): AsyncIterable<string>;
 
     /** AI-SDK model for the chat-completions endpoint, by role. */
@@ -416,7 +416,7 @@ export class OpenAiLlmRuntime implements LlmRuntime {
 
     async *createChatCompletionStream(
         messages: ChatMessage[],
-        options: Omit<CompletionOptions, "disableReasoning"> = {},
+        options: CompletionOptions = {},
     ): AsyncIterable<string> {
         let reqId = 0;
         const stream = await this.withRetry(async () => {
@@ -446,7 +446,11 @@ export class OpenAiLlmRuntime implements LlmRuntime {
                 stream: true,
             };
 
-            if (this.shouldDisableThinking(model)) {
+            // Callers that render reasoning (persona chat, debates) keep it on.
+            // Panel synthesis opts out: a long hidden chain-of-thought delays
+            // the answer and has been observed to hit the provider's stream
+            // limit, which closes the socket before any content arrives.
+            if (this.shouldDisableThinking(model) || options.disableReasoning) {
                 requestParams.reasoning = { enabled: false };
             }
 

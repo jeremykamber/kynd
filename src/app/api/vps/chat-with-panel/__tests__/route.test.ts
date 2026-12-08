@@ -77,6 +77,22 @@ describe("POST /api/vps/chat-with-panel", () => {
     );
   });
 
+  it("fails the response stream instead of writing an error frame into the text", async () => {
+    mockChatWithPanelStream.mockImplementation(async function* () {
+      yield "Partial answer";
+      throw new Error("terminated");
+    });
+
+    const { POST } = await import("../route");
+    const req = new NextRequest("http://localhost:3000/api/vps/chat-with-panel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ responses: [], synthesis: null, message: "Hello", history: [] }),
+    });
+    const res = await POST(req);
+    await expect(collectStream(res.body!)).rejects.toThrow("terminated");
+  });
+
   it("defaults missing responses and synthesis to empty/null", async () => {
     // The real stream reads the panel responses and synthesis to build its
     // prompt, so omitting them must arrive as an empty panel and no synthesis;
