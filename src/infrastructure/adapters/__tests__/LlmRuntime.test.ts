@@ -77,3 +77,58 @@ describe('OpenAiLlmRuntime model roles', () => {
     await runtime.createChatCompletion([{ role: 'user', content: 'hi' }], { model: 'anything' })
   })
 })
+
+describe('OpenAiLlmRuntime streaming request options', () => {
+  function makeStreamingRuntime(model: string) {
+    const sent: Record<string, unknown>[] = []
+    const client = {
+      baseURL: 'https://openrouter.ai/api/v1',
+      chat: {
+        completions: {
+          create: vi.fn(async (params: Record<string, unknown>) => {
+            sent.push(params)
+            return (async function* () {
+              yield { choices: [{ delta: { content: 'ok' }, finish_reason: null }] }
+            })()
+          }),
+        },
+      },
+    }
+    const provider = Object.assign(vi.fn(), { chat: vi.fn(), responses: vi.fn() })
+    const runtime = new OpenAiLlmRuntime(
+      client as never,
+      provider as never,
+      { ...MODELS, text: model },
+    )
+    return { runtime, sent }
+  }
+
+  it('disables reasoning for a stream when the caller asks for direct answers', async () => {
+    const { runtime, sent } = makeStreamingRuntime('deepseek/deepseek-v4.1-flash')
+
+    const chunks: string[] = []
+    for await (const chunk of runtime.createChatCompletionStream(
+      [{ role: 'user', content: 'hi' }],
+      { disableReasoning: true },
+    )) {
+      chunks.push(chunk)
+    }
+    expect(chunks).toEqual(['ok'])
+
+    expect(sent[0].reasoning).toEqual({ enabled: false })
+  })
+
+  it('keeps reasoning on for a deepseek stream by default', async () => {
+    const { runtime, sent } = makeStreamingRuntime('deepseek/deepseek-v4.1-flash')
+
+    const chunks: string[] = []
+    for await (const chunk of runtime.createChatCompletionStream([
+      { role: 'user', content: 'hi' },
+    ])) {
+      chunks.push(chunk)
+    }
+    expect(chunks).toEqual(['ok'])
+
+    expect(sent[0].reasoning).toBeUndefined()
+  })
+})
