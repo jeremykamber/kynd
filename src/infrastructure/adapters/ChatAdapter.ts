@@ -135,13 +135,13 @@ export class ChatAdapter {
       history,
     });
 
-    // Deepseek's reasoning is hidden work the panel never renders. On a long
-    // cohort prompt it can run past the provider's stream limit and the
-    // connection closes before any answer is sent, so ask for a direct answer.
+    // Keep reasoning visible, but cap it. An uncapped pass on a long cohort
+    // prompt can run past the provider's stream limit and close the socket
+    // before the answer starts.
     for await (const chunk of this.llm.createChatCompletionStream(messages, {
       temperature: 0.7,
       purpose: "Panel Synthesis Chat",
-      disableReasoning: true,
+      reasoningBudget: 3000,
     })) {
       yield chunk;
     }

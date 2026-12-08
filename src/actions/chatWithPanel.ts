@@ -7,7 +7,7 @@ import type { ArtifactSynthesis } from "@/domain/entities/ArtifactSynthesis";
 import { createStreamableValue } from "@ai-sdk/rsc";
 
 import { shouldRunLocally } from "@/infrastructure/config";
-import { vpsFetchRaw } from "./vpsClient";
+import { readVpsTextStream, vpsFetchRaw } from "./vpsClient";
 
 interface ChatHistoryEntry {
   role: 'user' | 'assistant'
@@ -62,16 +62,9 @@ async function runRemote(
         return;
       }
 
-      const reader = res.body!.getReader();
-      const decoder = new TextDecoder();
       let fullText = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        const lastMarker = chunk.lastIndexOf("<<REASONING>>");
-        fullText = lastMarker === -1 ? fullText + chunk : chunk.slice(lastMarker);
+      for await (const text of readVpsTextStream(res)) {
+        fullText = text;
         stream.update(fullText);
       }
 

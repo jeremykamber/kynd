@@ -7,7 +7,9 @@ import type { ChatAnalysisContext } from "@/domain/ports/LlmServicePort";
 import { createStreamableValue } from "@ai-sdk/rsc";
 
 import { shouldRunLocally } from "@/infrastructure/config";
-import { vpsFetchRaw } from "./vpsClient";
+
+type ChatStreamValue = string | { step: string; error: string };
+import { readVpsTextStream, vpsFetchRaw } from "./vpsClient";
 
 async function runLocally(
   persona: Persona,
@@ -15,7 +17,7 @@ async function runLocally(
   message: string,
   history: { role: 'user' | 'assistant', content: string }[]
 ) {
-  const stream = createStreamableValue<any>("");
+  const stream = createStreamableValue<ChatStreamValue>("");
 
   (async () => {
     try {
@@ -45,7 +47,7 @@ async function runRemote(
   message: string,
   history: { role: 'user' | 'assistant', content: string }[]
 ) {
-  const stream = createStreamableValue<any>("");
+  const stream = createStreamableValue<ChatStreamValue>("");
 
   (async () => {
     try {
@@ -57,23 +59,9 @@ async function runRemote(
         return;
       }
 
-      const reader = res.body!.getReader();
-      const decoder = new TextDecoder();
       let fullText = "";
-
-      while (true) {
-        const { done, value } = await reader.read();
-        if (done) break;
-        const chunk = decoder.decode(value, { stream: true });
-        // The endpoint's wire format varies by deployment: raw delta tokens,
-        // or `<<REASONING>>…<</REASONING>>` + accumulated content repeated
-        // per token (reads may coalesce several of these payloads). When a
-        // reasoning marker is present, the payload after the LAST marker is
-        // the newest accumulated state, so replace with it; otherwise append
-        // the delta token. This reconstructs the complete reply exactly
-        // once for either format.
-        const lastMarker = chunk.lastIndexOf("<<REASONING>>");
-        fullText = lastMarker === -1 ? fullText + chunk : chunk.slice(lastMarker);
+      for await (const text of readVpsTextStream(res)) {
+        fullText = text;
         stream.update(fullText);
       }
 

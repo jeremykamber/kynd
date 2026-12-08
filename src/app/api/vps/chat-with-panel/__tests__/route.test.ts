@@ -77,6 +77,25 @@ describe("POST /api/vps/chat-with-panel", () => {
     );
   });
 
+  it("sends deltas, not accumulated snapshots", async () => {
+    mockChatWithPanelStream.mockImplementation(async function* () {
+      yield "Where the ";
+      yield "cohort ";
+      yield "disagreed.";
+    });
+
+    const { POST } = await import("../route");
+    const req = new NextRequest("http://localhost:3000/api/vps/chat-with-panel", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ responses: [], synthesis: null, message: "Hello", history: [] }),
+    });
+    const res = await POST(req);
+
+    const text = await collectStream(res.body!);
+    expect(text).toBe("Where the cohort disagreed.");
+  });
+
   it("fails the response stream instead of writing an error frame into the text", async () => {
     mockChatWithPanelStream.mockImplementation(async function* () {
       yield "Partial answer";

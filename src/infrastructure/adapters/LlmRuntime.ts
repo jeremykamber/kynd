@@ -50,6 +50,12 @@ export interface CompletionOptions {
      * calls.
      */
     disableReasoning?: boolean;
+    /**
+     * Cap the tokens spent on chain-of-thought while keeping it visible. An
+     * uncapped reasoning pass can run past the provider's stream limit and
+     * close the connection before the answer starts.
+     */
+    reasoningBudget?: number;
 }
 
 /**
@@ -97,7 +103,9 @@ export type LlmModelOverrides = Partial<LlmModelIds>;
 /**
  * Request field the OpenAI SDK type does not declare but the provider honours.
  */
-type OpenAiRequestExtras = { reasoning?: { enabled: boolean } };
+type OpenAiRequestExtras = {
+    reasoning?: { enabled: boolean; max_tokens?: number };
+};
 
 /**
  * A chat message as the transport sees it: a role and an opaque content payload
@@ -447,11 +455,16 @@ export class OpenAiLlmRuntime implements LlmRuntime {
             };
 
             // Callers that render reasoning (persona chat, debates) keep it on.
-            // Panel synthesis opts out: a long hidden chain-of-thought delays
-            // the answer and has been observed to hit the provider's stream
-            // limit, which closes the socket before any content arrives.
+            // A call may instead cap the reasoning budget: an uncapped pass on
+            // a large cohort prompt has been observed to hit the provider's
+            // stream limit, which closes the socket before any content arrives.
             if (this.shouldDisableThinking(model) || options.disableReasoning) {
                 requestParams.reasoning = { enabled: false };
+            } else if (options.reasoningBudget) {
+                requestParams.reasoning = {
+                    enabled: true,
+                    max_tokens: options.reasoningBudget,
+                };
             }
 
             return await this.client.chat.completions.create(requestParams);
