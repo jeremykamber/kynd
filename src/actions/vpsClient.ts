@@ -52,6 +52,36 @@ export async function vpsFetchRaw(
 }
 
 /**
+ * Reads a streaming VPS chat response as accumulated text. Each network read
+ * is one or more delta pieces; the helper decodes them, appends them, and
+ * yields the full text so far. Chat actions pass each yield to their
+ * `streamableValue` update, which expects the complete reply, not a delta.
+ */
+export async function* readVpsTextStream(
+  res: Response,
+): AsyncGenerator<string> {
+  if (!res.body) return;
+
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let fullText = "";
+
+  while (true) {
+    const { done, value } = await reader.read();
+    if (done) {
+      const tail = decoder.decode();
+      if (tail) {
+        fullText += tail;
+        yield fullText;
+      }
+      return;
+    }
+    fullText += decoder.decode(value, { stream: true });
+    yield fullText;
+  }
+}
+
+/**
  * POST a FormData body. Content-Type is left unset so fetch can add the
  * multipart boundary; returns the raw Response (callers check res.ok).
  */
