@@ -1,6 +1,6 @@
 // VPS-backend endpoint: called by server actions, not the browser.
-// Streams a persona chat reply as plain text; each chunk is the full text
-// accumulated so far, not a delta.
+// Streams a persona chat reply as plain text deltas. The caller accumulates
+// them; sending full snapshots made the caller duplicate the reply.
 
 import { NextRequest } from "next/server";
 import { LlmServiceImpl } from "@/infrastructure/adapters/LlmServiceImpl";
@@ -20,23 +20,15 @@ export async function POST(req: NextRequest) {
   const readableStream = new ReadableStream({
     async start(controller) {
       try {
-        let fullText = "";
         for await (const chunk of responseStream) {
-          fullText += chunk;
-          controller.enqueue(encoder.encode(fullText));
+          controller.enqueue(encoder.encode(chunk));
         }
         controller.close();
       } catch (error) {
         console.error("[chat-with-persona] Stream error:", error);
-        controller.enqueue(
-          encoder.encode(
-            JSON.stringify({
-              step: "ERROR",
-              error: (error as Error).message,
-            }),
-          ),
-        );
-        controller.close();
+        // Signal a failed stream instead of writing an error object into the
+        // text body; the caller would render that JSON as chat text.
+        controller.error(error);
       }
     },
   });

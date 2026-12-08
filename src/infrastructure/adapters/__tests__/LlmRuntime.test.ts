@@ -118,6 +118,21 @@ describe('OpenAiLlmRuntime streaming request options', () => {
     expect(sent[0].reasoning).toEqual({ enabled: false })
   })
 
+  it('caps a visible reasoning pass when the caller sets a budget', async () => {
+    const { runtime, sent } = makeStreamingRuntime('deepseek/deepseek-v4.1-flash')
+
+    const chunks: string[] = []
+    for await (const chunk of runtime.createChatCompletionStream(
+      [{ role: 'user', content: 'hi' }],
+      { reasoningBudget: 3000 },
+    )) {
+      chunks.push(chunk)
+    }
+    expect(chunks).toEqual(['ok'])
+
+    expect(sent[0].reasoning).toEqual({ enabled: true, max_tokens: 3000 })
+  })
+
   it('keeps reasoning on for a deepseek stream by default', async () => {
     const { runtime, sent } = makeStreamingRuntime('deepseek/deepseek-v4.1-flash')
 

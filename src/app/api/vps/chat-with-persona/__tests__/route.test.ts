@@ -16,7 +16,6 @@ describe("POST /api/vps/chat-with-persona", () => {
   beforeEach(() => vi.clearAllMocks());
 
   it("streams text response from chat", async () => {
-    // Route sends accumulated fullText each chunk, so single yield is correct.
     mockChatWithPersonaStream.mockImplementation(async function* () {
       yield "Hello there!";
     });
@@ -39,6 +38,31 @@ describe("POST /api/vps/chat-with-persona", () => {
     expect(res.status).toBe(200);
     expect(res.headers.get("Content-Type")).toContain("text/plain");
 
+    const text = await collectStream(res.body!);
+    expect(text).toBe("Hello there!");
+  });
+
+  it("sends deltas, not accumulated snapshots", async () => {
+    mockChatWithPersonaStream.mockImplementation(async function* () {
+      yield "Hello ";
+      yield "there!";
+    });
+
+    const { POST } = await import("../route");
+    const req = new NextRequest(
+      "http://localhost:3000/api/vps/chat-with-persona",
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          persona: mockPersona,
+          analysis: null,
+          message: "Hi",
+          history: [],
+        }),
+      },
+    );
+    const res = await POST(req);
     const text = await collectStream(res.body!);
     expect(text).toBe("Hello there!");
   });
