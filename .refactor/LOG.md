@@ -123,3 +123,47 @@ principle behind it, what was verified, and what remains uncertain.
   `AnalysisLogger` directly; both want a port. `ClaimLedgerAdapter.parseJson` returns `unknown`,
   which a JSON parser must. `GeneratePersonasFromInterviewsUseCase` had a dead
   `unsuccessfulExtractions` variable; deleted in 19040e1.
+
+## 2026-12-09 — one owner for the chat text stream
+
+- **Commit(s):** e112206, 8a88bf1
+- **Area:** `src/lib/textStreamResponse.ts`, `src/actions/chatStream.ts`,
+  `src/app/api/chat/route.ts`, `src/app/api/vps/chat-with-{panel,persona}/route.ts`,
+  `src/actions/chatWith{Panel,Persona}.ts`
+- **Smell(s):** duplicated knowledge (information leakage), change amplification. Three HTTP
+  routes repeated the same "encode text pieces into a `text/plain` body, fail the body on a
+  producer error" loop. Two server actions repeated the same "create streamable value, forward
+  snapshots, map a failure to `{ step: "ERROR" }`" flow twice each (local and remote). The
+  previous chat fix (f72d050) had to change the same error-frame handling in two route files,
+  which is the evidence that the knowledge had no single home.
+- **Change:** `textStreamResponse(source, onError?)` owns the route-side stream mechanic. The
+  three routes keep only their own log label and pass their producer. `streamChatReply(produce,
+  logLabel)` owns the action-side streamable value: it forwards each snapshot and ends with the
+  last reply or an `ERROR` frame. `accumulateText(deltas)` is the one adapter that turns local
+  LLM deltas into the snapshots the stream expects; the VPS path already emits snapshots.
+  `chatWithPanel` and `chatWithPersona` now state only how to produce the reply.
+- **Why:** one design decision (the wire shape of a chat reply and what a failure looks like) now
+  lives in one module per boundary. A new chat route or action names a producer and a log label;
+  it does not rewrite the encoding or the error frame. Behaviour is unchanged: same response
+  headers, same delta bytes, same accumulated snapshots, same error text.
+- **Design-it-twice:** (A) a shared helper per side, as done here; (B) make `readVpsTextStream`
+  yield deltas and let each caller accumulate, which would put the "snapshot vs delta" decision
+  back in every caller and invert the helper's contract. (A) won because the streamable value,
+  not the reader, is the thing that requires snapshots. For the route helper, passing an
+  `onError` callback won over baking a label in, so route logging text stayed unchanged and
+  `/api/chat` could reuse the helper without adding a new log line.
+- **Verified:** `bun run release` passed (`next build` + vitest): 110 files / 746 tests.
+  `tsc --noEmit` clean. Focused suites green after each commit; new tests cover the helper's
+  chunk order, error propagation, snapshot accumulation, and `ERROR` frame.
+- **Doubts / trade-offs:** the remote actions now end a non-ok response by throwing inside the
+  producer, so it is caught and logged once by `streamChatReply`. Before, that branch ended the
+  stream without a log line. The value sent to the client is the same `{ step: "ERROR", error }`
+  string; only an extra server log appears. If that log is unwanted, give `streamChatReply` a
+  silent-error option rather than reverting the helper.
+- **Noticed, not fixed:** `generatePersonas`, `generatePersonasFromInterviews`, and
+  `generateSimilarPersonas` repeat a similar local/remote streamable-value pattern, but their
+  progress payloads differ enough that one shared shape would be speculative. The analysis detail
+  page still holds `parseStructuredThoughts` (CCN 120, no coverage) in a 1,327-line component;
+  moving that pure parser and its neighbours to a tested module is the next high-value target.
+  The in-flight `refactor/auto-20261205-1117` branch already holds the ID-RAG and analysis-logging
+  ports, so this run did not touch those edges.
