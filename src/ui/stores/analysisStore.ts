@@ -22,6 +22,7 @@ import type { PersonaResponse } from '@/domain/entities/PersonaResponse'
 import type { ArtifactSynthesis } from '@/domain/entities/ArtifactSynthesis'
 import type { ArtifactProfile } from '@/domain/entities/ArtifactProfile'
 import { indexedDBStorage } from '@/infrastructure/services/indexedDBStorage'
+import { track } from '@/lib/funnel'
 
 interface AnalysisPersistedState {
   analyses: ArtifactAnalysis[]
@@ -75,7 +76,8 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
 
       getAnalysis: (id) => get().analyses.find((a) => a.id === id),
 
-      markComplete: (id, responses, synthesis, profile) =>
+      markComplete: (id, responses, synthesis, profile) => {
+        const startedInFlight = get().getAnalysis(id)?.status === 'IN_PROGRESS'
         set((state) => ({
           analyses: state.analyses.map((a) =>
             a.id === id
@@ -91,9 +93,12 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                 }
               : a
           ),
-        })),
+        }))
+        if (startedInFlight) track({ name: 'run_completed', source: 'analysis', runId: id, personaCount: responses.length })
+      },
 
-      markError: (id, error) =>
+      markError: (id, error) => {
+        const startedInFlight = get().getAnalysis(id)?.status === 'IN_PROGRESS'
         set((state) => ({
           analyses: state.analyses.map((a) =>
             a.id === id
@@ -105,7 +110,9 @@ export const useAnalysisStore = create<AnalysisStoreState>()(
                 }
               : a
           ),
-        })),
+        }))
+        if (startedInFlight) track({ name: 'run_failed', source: 'analysis', runId: id, reason: error })
+      },
 
       markCancelled: (id) =>
         set((state) => ({

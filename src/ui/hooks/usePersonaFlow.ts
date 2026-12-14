@@ -25,6 +25,7 @@ import { getProgressAction } from '@/actions/getProgress'
 import { usePersonaStore } from '@/ui/stores/personaStore'
 import { readStreamableValue } from '@ai-sdk/rsc'
 import { persistPersonaBatchForRun } from '@/lib/personaRunOutcome'
+import { track } from '@/lib/funnel'
 
 export type PersonaProgressStep = 'BRAINSTORMING_PERSONAS' | 'GENERATING_BACKSTORIES' | 'ADDING_BEHAVIORAL_DEPTH' | 'GENERATING_INSIGHTS' | 'DONE' | 'ERROR'
 
@@ -185,6 +186,9 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
         const result: any = await generatePersonasAction(prompt, personaCount, 'strategy')
         const streamData = result.streamData
         const id = result.runId as string | undefined
+        // After the action, not before: only a run the server accepted has an
+        // id, and that id is what joins this event to its run_completed.
+        track({ name: 'run_started', source: 'description', runId: id, personaCount })
         setIsPending(false) // core action returned — release loading state
 
         if (id) {

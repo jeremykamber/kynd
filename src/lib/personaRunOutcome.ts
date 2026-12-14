@@ -1,6 +1,7 @@
 import type { Persona } from '@/domain/entities/Persona'
 import { resolveBatchLabel } from '@/lib/resolveBatchLabel'
 import { usePersonaStore, type PersonaBatch } from '@/ui/stores/personaStore'
+import { track } from '@/lib/funnel'
 
 /**
  * Turning a settled persona generation into the batch the dashboard lists.
@@ -81,6 +82,7 @@ export async function persistPersonaBatchForRun(
             runId,
         }
         usePersonaStore.getState().addBatch(batch)
+        track({ name: 'run_completed', source, runId, personaCount: personas.length })
         return batch
     } finally {
         if (runId) namingInFlight.delete(runId)
@@ -106,6 +108,7 @@ export function recordFailedPersonaBatch(runId: string, error: string | undefine
         error: error?.trim() || 'The run failed without a message.',
         runId,
     })
+    track({ name: 'run_failed', source, runId, reason: error?.trim() || 'no message' })
 }
 
 function hasBatchForRun(runId: string): boolean {

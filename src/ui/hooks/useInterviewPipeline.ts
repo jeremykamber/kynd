@@ -23,6 +23,7 @@ import { getProgressAction } from '@/actions/getProgress'
 import { usePersonaStore } from '@/ui/stores/personaStore'
 import { readStreamableValue } from '@ai-sdk/rsc'
 import { persistPersonaBatchForRun } from '@/lib/personaRunOutcome'
+import { track } from '@/lib/funnel'
 
 export type InterviewProgressStep = 'UPLOADING' | 'EXTRACTING' | 'POOLING' | 'SAMPLING' | 'GENERATING' | 'INGESTING' | 'DONE' | 'ERROR'
 
@@ -186,6 +187,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
         const result: any = await generatePersonasFromInterviewsAction(formData)
         const streamData = result.streamData
         const id = result.runId as string | undefined
+        track({ name: 'run_started', source: 'interviews', runId: id, personaCount })
         setIsPending(false) // core action returned — release loading state
 
         if (id) {
