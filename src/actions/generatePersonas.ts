@@ -21,7 +21,7 @@ function generateRunId(prefix: string): string {
 async function runLocally(personaDescription: string, count: number, mode?: PersonaGenerationMode) {
     const runId = generateRunId('persona');
     console.log(`generatePersonasAction called [runId=${runId}] mode=${mode ?? "default"}...`);
-    const stream = createStreamableValue<any>({ step: "BRAINSTORMING_PERSONAS" });
+    const stream = createStreamableValue<unknown>({ step: "BRAINSTORMING_PERSONAS" });
 
     const rateLimit = await checkRateLimit(personasRateLimiter);
     if (!rateLimit.allowed) {
@@ -37,7 +37,7 @@ async function runLocally(personaDescription: string, count: number, mode?: Pers
             const useCase = new GeneratePersonasUseCase(llmService);
 
             const personas = await useCase.execute(personaDescription, (progress) => {
-                try { stream.update(progress); } catch {}
+                try { stream.update(progress); } catch { /* stream may already be closed */ }
                 // Write to progressMap for polling consumers (toast)
                 storeProgress(runId, {
                     step: progress.step,
@@ -55,7 +55,7 @@ async function runLocally(personaDescription: string, count: number, mode?: Pers
         } catch (error) {
             console.error("Error generating personas:", error);
             const msg = (error as Error).message;
-            try { stream.done({ step: "ERROR", error: msg }); } catch {}
+            try { stream.done({ step: "ERROR", error: msg }); } catch { /* stream may already be closed */ }
             personaGenerationStore.saveError(runId, msg);
             await storeCompleted(runId, msg);
         }
@@ -65,8 +65,18 @@ async function runLocally(personaDescription: string, count: number, mode?: Pers
 }
 
 async function runRemote(personaDescription: string, count: number, mode?: PersonaGenerationMode) {
-    const data = await vpsPost<{ runId: string }>("generate-personas", { personaDescription, count, mode });
-    return { streamData: undefined as unknown as StreamableValue, runId: data.runId };
+    try {
+        const data = await vpsPost<{ runId: string }>("generate-personas", { personaDescription, count, mode });
+        // SAFETY: remote mode has no stream; callers detect remote mode by the falsy streamData.
+        return { streamData: undefined as unknown as StreamableValue, runId: data.runId };
+    } catch (error) {
+        const message = (error as Error).message || "Failed to start persona generation.";
+        console.error("[generatePersonasAction] Remote start failed:", error);
+        const stream = createStreamableValue<unknown>({ step: "ERROR", error: message });
+        stream.done({ step: "ERROR", error: message });
+        // SAFETY: the value is a StreamableValue; the explicit cast narrows the unknown payload type for the caller.
+        return { streamData: stream.value as unknown as StreamableValue, runId: undefined as string | undefined };
+    }
 }
 
 /**

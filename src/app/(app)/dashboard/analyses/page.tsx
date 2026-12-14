@@ -144,7 +144,7 @@ function AnalysisCard({ analysis }: { analysis: ArtifactAnalysis }) {
 }
 
 /** One-click smoke-test preset: verified URL + coherent goal/question. */
-export const TEST_ANALYSIS_PRESET = {
+const TEST_ANALYSIS_PRESET = {
   url: 'https://jobright.ai',
   businessGoal: 'Convince hiring managers and small business owners to sign up for the free AI recruiting assistant.',
   researchQuestion: 'Why doesn\'t the user get the free version?',
@@ -721,7 +721,7 @@ function AnalysesPageContent() {
             <ClockIcon className="h-6 w-6 text-muted-foreground" />
           </div>
           <p className="text-base leading-relaxed text-muted-foreground max-w-sm">
-            No analyses yet. Click "Run New Analysis" above to get started.
+            No analyses yet. Click &quot;Run New Analysis&quot; above to get started.
           </p>
         </div>
       )}
