@@ -50,6 +50,7 @@ const completedSet = new Set<string>()
 export function PersonaProgressToaster() {
   const activeRunIds = usePersonaStore((s) => s.activeGenerationRunIds)
   const intervalRef = useRef<ReturnType<typeof setInterval> | null>(null)
+  const inFlightRef = useRef(false)
 
   const persistDismiss = (runId: string) => {
     removedSet.add(runId)
@@ -67,51 +68,158 @@ export function PersonaProgressToaster() {
     }
 
     const poll = async () => {
-      const runIds = usePersonaStore.getState().activeGenerationRunIds
-      if (runIds.length === 0) return
+      // Slow backend calls must not stack: one poll at a time, not one per tick.
+      if (inFlightRef.current) return
+      inFlightRef.current = true
+      try {
+        const runIds = usePersonaStore.getState().activeGenerationRunIds
+        if (runIds.length === 0) return
 
-      for (const runId of runIds) {
-        if (removedSet.has(runId)) continue
+        for (const runId of runIds) {
+          if (removedSet.has(runId)) continue
 
-        const result = await getPersonaGenerationResultAction(runId)
-        if (result.found) {
-          // A concurrent poll may have settled this run while we were awaiting.
-          if (completedSet.has(runId) || removedSet.has(runId)) continue
-
-          completedSet.add(runId)
-          removedSet.add(runId)
-          usePersonaStore.getState().removeActiveGeneration(runId)
-
-          const personaCount = result.personas?.length ?? 0
-          const isError = !!result.error
-
-          if (isError) recordFailedPersonaBatch(runId, result.error)
-
-          if (!isError && personaCount > 0) {
-            const source = sourceOf(runId)
-            await persistPersonaBatchForRun({
-              runId,
-              personas: result.personas!,
-              source,
-              fallbackLabel:
-                source === 'interviews'
-                  ? `${personaCount} Personas from Interviews`
-                  : `${personaCount} Generated Personas`,
-            })
+          let result
+          try {
+            result = await getPersonaGenerationResultAction(runId)
+          } catch (error) {
+            // A 502/timeout from the server action is transient. Keep the run
+            // active and try again on the next tick instead of dropping it.
+            console.error('[PersonaProgressToaster] result poll failed:', error)
+            continue
           }
+
+          if (result.found) {
+            // A concurrent poll may have settled this run while we were awaiting.
+            if (completedSet.has(runId) || removedSet.has(runId)) continue
+
+            const personaCount = result.personas?.length ?? 0
+            const isError = !!result.error
+
+            // Persist before removing the active run. If the write fails, the
+            // run stays active and the next poll retries it.
+            try {
+              if (isError) recordFailedPersonaBatch(runId, result.error)
+              else if (personaCount > 0) {
+                const source = sourceOf(runId)
+                await persistPersonaBatchForRun({
+                  runId,
+                  personas: result.personas!,
+                  source,
+                  fallbackLabel:
+                    source === 'interviews'
+                      ? `${personaCount} Personas from Interviews`
+                      : `${personaCount} Generated Personas`,
+                })
+              }
+            } catch (error) {
+              console.error('[PersonaProgressToaster] Failed to save batch:', error)
+              continue
+            }
+
+            completedSet.add(runId)
+            removedSet.add(runId)
+            usePersonaStore.getState().removeActiveGeneration(runId)
+
+            const content = (
+              <PersonaToastContent
+                title={isError ? 'Generation Failed' : `${personaCount} Personas Ready`}
+                subtext={isError ? truncateError(result.error!) : undefined}
+                progress={1}
+                onView={() => {
+                  // The generating page carries the full error; the toast only
+                  // shows a preview.
+                  window.location.href = isError ? `/dashboard/generating/${runId}` : '/dashboard'
+                }}
+                onDismiss={() => persistDismiss(runId)}
+                variant={isError ? 'error' : 'completed'}
+              />
+            )
+
+            toast.custom(() => content, {
+              id: toastIdFor(runId),
+              dismissible: true,
+              onDismiss: () => persistDismiss(runId),
+              duration: 8000,
+            })
+            continue
+          }
+
+          let p
+          try {
+            p = await getProgressAction(runId)
+          } catch (error) {
+            console.error('[PersonaProgressToaster] progress poll failed:', error)
+            continue
+          }
+          if (!p.found) continue
+
+          // The progress store keeps failures forever (the result store entry
+          // expires after 30 min), so a poll that misses the result must still
+          // settle the run in the error state — otherwise the toast stays
+          // "Generating personas" indefinitely.
+          const failed = !!p.progress?.error
+
+          if (failed) {
+            if (completedSet.has(runId) || removedSet.has(runId)) continue
+
+            completedSet.add(runId)
+            removedSet.add(runId)
+            usePersonaStore.getState().removeActiveGeneration(runId)
+
+            // The result store expires after 30 minutes, so a run polled only
+            // through the progress store must still leave its batch behind.
+            recordFailedPersonaBatch(runId, p.progress?.error)
+
+            toast.custom(
+              () => (
+                <PersonaToastContent
+                  title="Generation Failed"
+                  subtext={truncateError(p.progress!.error!)}
+                  progress={1}
+                  onView={() => {
+                    window.location.href = `/dashboard/generating/${runId}`
+                  }}
+                  onDismiss={() => persistDismiss(runId)}
+                  variant="error"
+                />
+              ),
+              {
+                id: toastIdFor(runId),
+                dismissible: true,
+                onDismiss: () => persistDismiss(runId),
+                duration: 8000,
+              },
+            )
+            continue
+          }
+
+          // A concurrent poll may have settled the run (error/completed) while
+          // we were awaiting — never overwrite its toast with a stale
+          // in-progress render.
+          if (removedSet.has(runId)) continue
+
+          const step = p.progress?.step
+          // The same counts the progress page renders, through the same helper,
+          // so the toast's bar and the page's bar are the same number. The bar
+          // used to be step-position only, which is what made it jump to 60%
+          // while the page still read "0 of 9".
+          const progress = personaRunProgress(
+            step,
+            p.progress?.completedCount ?? p.progress?.completedResponses,
+            p.progress?.totalCount ?? p.progress?.totalResponses,
+          )
+          // Live streamingText (e.g. a retry status) wins over the step name so
+          // the toast surfaces what is actually happening.
+          const subtext = p.progress?.streamingText || formatStepName(step)
 
           const content = (
             <PersonaToastContent
-              title={isError ? 'Generation Failed' : `${personaCount} Personas Ready`}
-              subtext={isError ? truncateError(result.error!) : undefined}
-              progress={1}
+              title="Generating personas"
+              subtext={subtext}
+              progress={progress}
               onView={() => {
-                // The generating page carries the full error; the toast only
-                // shows a preview.
-                window.location.href = isError ? `/dashboard/generating/${runId}` : '/dashboard'
+                window.location.href = `/dashboard/generating/${runId}`
               }}
-              onDismiss={() => persistDismiss(runId)}
-              variant={isError ? 'error' : 'completed'}
             />
           )
 
@@ -119,90 +227,11 @@ export function PersonaProgressToaster() {
             id: toastIdFor(runId),
             dismissible: true,
             onDismiss: () => persistDismiss(runId),
-            duration: 8000,
+            duration: Infinity,
           })
-          continue
         }
-
-        const p = await getProgressAction(runId)
-        if (!p.found) continue
-
-        // The progress store keeps failures forever (the result store entry
-        // expires after 30 min), so a poll that misses the result must still
-        // settle the run in the error state — otherwise the toast stays
-        // "Generating personas" indefinitely.
-        const failed = !!p.progress?.error
-
-        if (failed) {
-          if (completedSet.has(runId) || removedSet.has(runId)) continue
-
-          completedSet.add(runId)
-          removedSet.add(runId)
-          usePersonaStore.getState().removeActiveGeneration(runId)
-
-          // The result store expires after 30 minutes, so a run polled only
-          // through the progress store must still leave its batch behind.
-          recordFailedPersonaBatch(runId, p.progress?.error)
-
-          toast.custom(
-            () => (
-              <PersonaToastContent
-                title="Generation Failed"
-                subtext={truncateError(p.progress!.error!)}
-                progress={1}
-                onView={() => {
-                  window.location.href = `/dashboard/generating/${runId}`
-                }}
-                onDismiss={() => persistDismiss(runId)}
-                variant="error"
-              />
-            ),
-            {
-              id: toastIdFor(runId),
-              dismissible: true,
-              onDismiss: () => persistDismiss(runId),
-              duration: 8000,
-            },
-          )
-          continue
-        }
-
-        // A concurrent poll may have settled the run (error/completed) while
-        // we were awaiting — never overwrite its toast with a stale
-        // in-progress render.
-        if (removedSet.has(runId)) continue
-
-        const step = p.progress?.step
-        // The same counts the progress page renders, through the same helper,
-        // so the toast's bar and the page's bar are the same number. The bar
-        // used to be step-position only, which is what made it jump to 60%
-        // while the page still read "0 of 9".
-        const progress = personaRunProgress(
-          step,
-          p.progress?.completedCount ?? p.progress?.completedResponses,
-          p.progress?.totalCount ?? p.progress?.totalResponses,
-        )
-        // Live streamingText (e.g. a retry status) wins over the step name so
-        // the toast surfaces what is actually happening.
-        const subtext = p.progress?.streamingText || formatStepName(step)
-
-        const content = (
-          <PersonaToastContent
-            title="Generating personas"
-            subtext={subtext}
-            progress={progress}
-            onView={() => {
-              window.location.href = `/dashboard/generating/${runId}`
-            }}
-          />
-        )
-
-        toast.custom(() => content, {
-          id: toastIdFor(runId),
-          dismissible: true,
-          onDismiss: () => persistDismiss(runId),
-          duration: Infinity,
-        })
+      } finally {
+        inFlightRef.current = false
       }
     }
 

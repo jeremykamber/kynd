@@ -2,9 +2,10 @@
 
 import { useEffect, useState, useRef } from 'react'
 import { useParams, useRouter } from 'next/navigation'
-import { ClockIcon, CheckCircleIcon, XCircleIcon, ArrowLeftIcon } from 'lucide-react'
+import { CheckCircleIcon, XCircleIcon, ArrowLeftIcon } from 'lucide-react'
 import { getProgressAction } from '@/actions/getProgress'
 import { getPersonaGenerationResultAction } from '@/actions/getPersonaGenerationResult'
+import { persistPersonaBatchForRun, sourceOf } from '@/lib/personaRunOutcome'
 import { StepIndicator } from '@/components/custom/StepIndicator'
 import { FeedbackButton } from '@/components/custom/FeedbackButton'
 import { Progress } from '@/components/ui/progress'
@@ -30,7 +31,7 @@ const PIPELINE_STEPS: FlowStep[] = [
 
 function detectFlowType(runId: string): 'persona' | 'pipeline' | 'unknown' {
   if (runId.startsWith('pipeline-')) return 'pipeline'
-  if (runId.startsWith('persona-')) return 'persona'
+  if (runId.startsWith('persona-') || runId.startsWith('pt-')) return 'persona'
   return 'unknown'
 }
 
@@ -82,34 +83,60 @@ export default function GeneratingPage() {
   useEffect(() => {
     if (!runId) return
 
-    const poll = async () => {
-      if (!mountedRef.current) return
+    let cancelled = false
+    let timer: ReturnType<typeof setTimeout> | null = null
 
-      const res = await getPersonaGenerationResultAction(runId)
-      if (res.found) {
-        if (mountedRef.current) setResult(res)
-        return
+    const poll = async () => {
+      if (cancelled || !mountedRef.current) return
+
+      try {
+        const res = await getPersonaGenerationResultAction(runId)
+        if (res.found) {
+          if (res.personas && res.personas.length > 0 && !res.error) {
+            const source = sourceOf(runId)
+            await persistPersonaBatchForRun({
+              runId,
+              personas: res.personas,
+              source,
+              fallbackLabel:
+                source === 'interviews'
+                  ? `${res.personas.length} Personas from Interviews`
+                  : `${res.personas.length} Generated Personas`,
+            }).catch((error) => {
+              console.error('[GeneratingPage] Failed to save batch:', error)
+            })
+          }
+          if (!cancelled && mountedRef.current) setResult(res)
+          return
+        }
+
+        const p = await getProgressAction(runId)
+        if (!p.found || !p.progress || cancelled || !mountedRef.current) return
+
+        setCurrentStep(stepToIndex(p.progress.step, steps))
+        setStreamingText(p.progress.streamingText ?? null)
+        setPersonaName(p.progress.personaName ?? null)
+
+        const completed = p.progress.completedCount ?? p.progress.completedResponses
+        const total = p.progress.totalCount ?? p.progress.totalResponses
+        setCompletedCount(completed)
+        setTotalCount(total)
+
+        // Same helper the toast uses, so the two bars always agree.
+        setProgress(personaRunProgress(p.progress.step, completed, total) * 100)
+      } catch (error) {
+        // Transient server-action failure: keep polling instead of dying.
+        console.error('[GeneratingPage] poll failed:', error)
       }
 
-      const p = await getProgressAction(runId)
-      if (!p.found || !p.progress || !mountedRef.current) return
-
-      setCurrentStep(stepToIndex(p.progress.step, steps))
-      setStreamingText(p.progress.streamingText ?? null)
-      setPersonaName(p.progress.personaName ?? null)
-
-      const completed = p.progress.completedCount ?? p.progress.completedResponses
-      const total = p.progress.totalCount ?? p.progress.totalResponses
-      setCompletedCount(completed)
-      setTotalCount(total)
-
-      // Same helper the toast uses, so the two bars always agree.
-      setProgress(personaRunProgress(p.progress.step, completed, total) * 100)
+      if (!cancelled) timer = setTimeout(poll, 1000)
     }
 
     poll()
-    const interval = setInterval(poll, 1000)
-    return () => clearInterval(interval)
+    return () => {
+      cancelled = true
+      if (timer) clearTimeout(timer)
+    }
   }, [runId, steps])
 
   return (

@@ -6,7 +6,7 @@ import type { ArtifactInput } from "@/domain/entities/ArtifactInput";
 import { validateTextArtifact } from "@/domain/entities/ArtifactIntakeLimits";
 import { RemotePlaywrightAdapter } from "@/infrastructure/adapters/RemotePlaywrightAdapter";
 import { Persona } from "@/domain/entities/Persona";
-import { isCompletedPersonaResponse, type PersonaResponse } from "@/domain/entities/PersonaResponse";
+import { isCompletedPersonaResponse } from "@/domain/entities/PersonaResponse";
 import type { ArtifactSynthesis } from "@/domain/entities/ArtifactSynthesis";
 import { LlmServiceImpl } from "@/infrastructure/adapters/LlmServiceImpl";
 import { cancellationManager } from "@/infrastructure/RequestCancellationManager";
@@ -19,6 +19,13 @@ import { SynthesizeArtifactResultsUseCase } from "@/application/usecases/Synthes
 import { BuildClaimLedgerUseCase, ClaimSupportUnavailableError } from "@/application/usecases/BuildClaimLedgerUseCase";
 import { buildSynthesisPlan } from "@/application/synthesis/plan";
 import { createRateLimiter, checkRateLimit } from "./rateLimiter";
+
+type AnalysisStreamValue = {
+    step: string;
+    requestId?: string;
+    error?: string;
+    [key: string]: unknown;
+};
 
 const auditRateLimiter = createRateLimiter('audit');
 
@@ -48,7 +55,7 @@ export async function analyzeArtifactAction(
         const textProblem = validateTextArtifact(input);
         if (textProblem) {
             const id = requestId || `analysis-${Date.now()}`;
-            const stream = createStreamableValue<any>({ step: "STARTING", requestId: id });
+            const stream = createStreamableValue<AnalysisStreamValue>({ step: "STARTING", requestId: id });
             stream.done({ step: "ERROR", error: textProblem, requestId: id });
             return { streamData: stream.value, requestId: id };
         }
@@ -83,7 +90,7 @@ async function runLocally(
 
     const abortController = cancellationManager.createRequest(id);
     const abortSignal = abortController.signal;
-    const stream = createStreamableValue<any>({ step: "STARTING", requestId: id });
+    const stream = createStreamableValue<AnalysisStreamValue>({ step: "STARTING", requestId: id });
 
     personas.forEach((p, i) => {
         log.info("analyzeArtifactAction", `Persona[${i}]`, {
@@ -129,7 +136,7 @@ async function runLocally(
                                 title: progress.title,
                             });
                         }
-                        try { stream.update({ ...progress, requestId: id }); } catch {}
+                        try { stream.update({ ...progress, requestId: id }); } catch { /* stream may already be closed */ }
                         log.trace("analyzeArtifactAction", "Progress update", {
                             step: progress.step,
                             personaName: progress.personaName,
@@ -195,13 +202,13 @@ async function runLocally(
         } catch (error) {
             if (abortSignal.aborted) {
                 analysisResultStore.saveError(id, 'Request was cancelled');
-                try { stream.done({ step: "CANCELLED", requestId: id }); } catch {}
+                try { stream.done({ step: "CANCELLED", requestId: id }); } catch { /* stream may already be closed */ }
             } else {
                 const errMsg = (error as Error).message;
                 log.error("analyzeArtifactAction", "Error analyzing artifact", { error: errMsg });
                 analysisResultStore.saveError(id, errMsg);
                 storeProgress(id, { error: errMsg });
-                try { stream.done({ step: "ERROR", error: errMsg, requestId: id }); } catch {}
+                try { stream.done({ step: "ERROR", error: errMsg, requestId: id }); } catch { /* stream may already be closed */ }
             }
         } finally {
             log.info("analyzeArtifactAction", `=== ACTION END (${Date.now() - actionStartTime}ms) ===`);
@@ -222,20 +229,39 @@ async function runRemote(
     requestId?: string,
 ) {
     const id = requestId || `analysis-${Date.now()}`;
-    const data = await vpsFetchRaw("analyze", {
-        input,
-        personas,
-        businessGoal,
-        researchQuestion,
-        runId: id,
-    }).then(async (res) => {
+    try {
+        const res = await vpsFetchRaw(
+            "analyze",
+            {
+                input,
+                personas,
+                businessGoal,
+                researchQuestion,
+                runId: id,
+            },
+            { timeoutMs: 15000 },
+        );
         if (!res.ok) {
             const errBody = await res.text().catch(() => res.statusText);
-            throw new Error(`VPS analysis failed (${res.status}): ${errBody}`);
+            throw new Error(`Analysis service failed (${res.status}): ${errBody}`);
         }
-        return res.json();
-    });
-    // NOTE: the VPS stores the run under ITS OWN runId when the request omits
-    // one — we pass ours through so the client's polling key matches.
-    return { streamData: undefined as unknown as StreamableValue, requestId: data.runId };
+        const data = await res.json();
+        // NOTE: the VPS stores the run under ITS OWN runId when the request
+        // omits one — we pass ours through so the client's polling key matches.
+        // SAFETY: remote mode has no stream; callers detect remote mode by the falsy streamData.
+        return { streamData: undefined as unknown as StreamableValue, requestId: data.runId };
+    } catch (error) {
+        // Return the failure on the action's ERROR channel. Throwing here makes
+        // Next replace the message with "An unexpected response was received
+        // from the server." when the server action call itself fails.
+        const message = (error as Error).message || "Failed to start the analysis.";
+        console.error("[analyzeArtifactAction] Remote start failed:", error);
+        const stream = createStreamableValue<AnalysisStreamValue>({
+            step: "ERROR",
+            error: message,
+            requestId: id,
+        });
+        stream.done({ step: "ERROR", error: message, requestId: id });
+        return { streamData: stream.value, requestId: id };
+    }
 }
