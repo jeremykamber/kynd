@@ -14,6 +14,20 @@ function jsonHeaders(): Record<string, string> {
   return { "Content-Type": "application/json", ...authorizationHeader() };
 }
 
+/** Quick control-plane calls must fail before Netlify's 30-second limit. */
+const DEFAULT_VPS_TIMEOUT_MS = 15000;
+
+function isTimeoutError(error: unknown): boolean {
+  const name = (error as { name?: string } | null)?.name;
+  return name === "TimeoutError" || name === "AbortError";
+}
+
+function timeoutError(endpoint: string, timeoutMs: number): Error {
+  return new Error(
+    `VPS ${endpoint} did not respond within ${timeoutMs / 1000}s. The backend may be overloaded; try again.`,
+  );
+}
+
 /**
  * POST a JSON body to a VPS endpoint. Resolves with the parsed response body;
  * throws when the response is not ok.
@@ -21,12 +35,21 @@ function jsonHeaders(): Record<string, string> {
 export async function vpsPost<T = unknown>(
   endpoint: string,
   body: unknown,
+  options: { timeoutMs?: number } = {},
 ): Promise<T> {
-  const res = await fetch(`${VPS_BACKEND_URL}/api/vps/${endpoint}`, {
-    method: "POST",
-    headers: jsonHeaders(),
-    body: JSON.stringify(body),
-  });
+  const timeoutMs = options.timeoutMs ?? DEFAULT_VPS_TIMEOUT_MS;
+  let res: Response;
+  try {
+    res = await fetch(`${VPS_BACKEND_URL}/api/vps/${endpoint}`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify(body),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    if (isTimeoutError(error)) throw timeoutError(endpoint, timeoutMs);
+    throw error;
+  }
 
   if (!res.ok) {
     const errBody = await res.text().catch(() => res.statusText);
@@ -43,12 +66,20 @@ export async function vpsPost<T = unknown>(
 export async function vpsFetchRaw(
   endpoint: string,
   body: unknown,
+  options: { timeoutMs?: number } = {},
 ): Promise<Response> {
-  return fetch(`${VPS_BACKEND_URL}/api/vps/${endpoint}`, {
-    method: "POST",
-    headers: jsonHeaders(),
-    body: JSON.stringify(body),
-  });
+  const timeoutMs = options.timeoutMs;
+  try {
+    return await fetch(`${VPS_BACKEND_URL}/api/vps/${endpoint}`, {
+      method: "POST",
+      headers: jsonHeaders(),
+      body: JSON.stringify(body),
+      ...(timeoutMs ? { signal: AbortSignal.timeout(timeoutMs) } : {}),
+    });
+  } catch (error) {
+    if (timeoutMs && isTimeoutError(error)) throw timeoutError(endpoint, timeoutMs);
+    throw error;
+  }
 }
 
 /**
@@ -89,11 +120,17 @@ export async function vpsPostForm(
   endpoint: string,
   formData: FormData,
 ): Promise<Response> {
-  return fetch(`${VPS_BACKEND_URL}/api/vps/${endpoint}`, {
-    method: "POST",
-    headers: authorizationHeader(),
-    body: formData,
-  });
+  try {
+    return await fetch(`${VPS_BACKEND_URL}/api/vps/${endpoint}`, {
+      method: "POST",
+      headers: authorizationHeader(),
+      body: formData,
+      signal: AbortSignal.timeout(DEFAULT_VPS_TIMEOUT_MS),
+    });
+  } catch (error) {
+    if (isTimeoutError(error)) throw timeoutError(endpoint, DEFAULT_VPS_TIMEOUT_MS);
+    throw error;
+  }
 }
 
 /**
@@ -103,17 +140,25 @@ export async function vpsPostForm(
 export async function vpsGet<T = unknown>(
   endpoint: string,
   params?: Record<string, string>,
+  options: { timeoutMs?: number } = {},
 ): Promise<T> {
-  const url = new URL(`${VPS_BACKEND_URL}/api/vps/${endpoint}`);
-  if (params) {
-    for (const [key, value] of Object.entries(params)) {
-      url.searchParams.set(key, value);
-    }
+  if (!/^[a-z0-9-]+$/.test(endpoint)) {
+    throw new Error(`Invalid VPS endpoint: ${endpoint}`);
   }
+  const query = new URLSearchParams(params).toString();
+  const url = `${VPS_BACKEND_URL}/api/vps/${endpoint}${query ? `?${query}` : ""}`;
 
-  const res = await fetch(url.toString(), {
-    headers: authorizationHeader(),
-  });
+  const timeoutMs = options.timeoutMs ?? DEFAULT_VPS_TIMEOUT_MS;
+  let res: Response;
+  try {
+    res = await fetch(url, {
+      headers: authorizationHeader(),
+      signal: AbortSignal.timeout(timeoutMs),
+    });
+  } catch (error) {
+    if (isTimeoutError(error)) throw timeoutError(endpoint, timeoutMs);
+    throw error;
+  }
 
   if (!res.ok) {
     throw new Error(`VPS ${endpoint} failed (${res.status})`);

@@ -3,11 +3,9 @@ import { render, act, cleanup } from '@testing-library/react'
 import { PersonaProgressToaster } from '../PersonaProgressToaster'
 import { usePersonaStore } from '@/ui/stores/personaStore'
 
-// Regression test for the duplicate-toast race: poll() is async and runs on a
-// 1s interval with no in-flight guard, so two overlapping executions can both
-// read the (then-empty) toast-id map and each create a fresh toast for the
-// same run. Sonner dedupes by id, so every toast call for a run must share
-// one id — a deterministic id derived from the runId.
+// The toaster polls on a 1s interval. A slow backend action must not stack
+// overlapping polls, and every toast for one run must share a deterministic
+// id so sonner cannot render duplicates.
 
 function deferred<T>() {
   let resolve!: (v: T) => void
@@ -16,12 +14,12 @@ function deferred<T>() {
 }
 
 // Each action call gets its own controlled promise, in call order.
-const resultDeferreds: Array<ReturnType<typeof deferred<any>>> = []
-const progressDeferreds: Array<ReturnType<typeof deferred<any>>> = []
+const resultDeferreds: Array<ReturnType<typeof deferred<unknown>>> = []
+const progressDeferreds: Array<ReturnType<typeof deferred<unknown>>> = []
 
 vi.mock('@/actions/getPersonaGenerationResult', () => ({
   getPersonaGenerationResultAction: vi.fn(() => {
-    const d = deferred<any>()
+    const d = deferred<unknown>()
     resultDeferreds.push(d)
     return d.promise
   }),
@@ -29,7 +27,7 @@ vi.mock('@/actions/getPersonaGenerationResult', () => ({
 
 vi.mock('@/actions/getProgress', () => ({
   getProgressAction: vi.fn(() => {
-    const d = deferred<any>()
+    const d = deferred<unknown>()
     progressDeferreds.push(d)
     return d.promise
   }),
@@ -81,7 +79,7 @@ afterEach(() => {
 })
 
 describe('PersonaProgressToaster', () => {
-  it('creates exactly one toast per run even when polls overlap (the duplicate-toast race)', async () => {
+  it('does not start a second poll while one is in flight', async () => {
     vi.useFakeTimers()
     try {
       render(<PersonaProgressToaster />)
@@ -92,28 +90,24 @@ describe('PersonaProgressToaster', () => {
         usePersonaStore.getState().addActiveGeneration('race-run')
       })
 
-      // Let the 1s interval fire so poll #2 starts while poll #1 is still
-      // awaiting — both read the toast-id state before either writes it.
+      // Let the 1s interval fire while poll #1 is still awaiting. The guard
+      // must skip it instead of stacking another slow backend request.
       await act(async () => {
         await vi.advanceTimersByTimeAsync(1000)
       })
+      expect(resultDeferreds).toHaveLength(1)
 
-      // Both polls see "not found yet", then both get progress → both reach
-      // toast creation.
       await act(async () => {
         resultDeferreds[0]?.resolve({ found: false })
-        resultDeferreds[1]?.resolve({ found: false })
         await Promise.resolve()
       })
       await act(async () => {
         progressDeferreds[0]?.resolve({ found: true, progress: { step: 'BRAINSTORMING_PERSONAS' } })
-        progressDeferreds[1]?.resolve({ found: true, progress: { step: 'BRAINSTORMING_PERSONAS' } })
         await Promise.resolve()
       })
 
       const ids = toastIds()
-      expect(ids.length).toBeGreaterThanOrEqual(2) // two overlapping polls both fired
-      // All creations for the same run must target one toast id.
+      expect(ids).toHaveLength(1)
       expect(distinctIds(ids).size).toBe(1)
     } finally {
       vi.useRealTimers()
