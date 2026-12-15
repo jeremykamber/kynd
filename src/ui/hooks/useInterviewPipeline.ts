@@ -52,6 +52,9 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
   const [progress, setProgress] = useState<InterviewProgress | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const mountedRef = useRef(true)
+  // Same-tick double-click latch: React state is not visible to a second call
+  // before the first re-render.
+  const runInFlightRef = useRef(false)
 
   useEffect(() => {
     mountedRef.current = true
@@ -74,6 +77,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
       abortControllerRef.current.abort()
       abortControllerRef.current = null
     }
+    runInFlightRef.current = false
     setProgress(null)
     setError('Pipeline cancelled')
     setIsPending(false)
@@ -125,6 +129,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
               setProgress(null)
               abortControllerRef.current = null
             }
+            runInFlightRef.current = false
             return
           }
 
@@ -143,6 +148,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
               abortControllerRef.current = null
             }
             if (onSuccess) onSuccess(pollResult.personas)
+            runInFlightRef.current = false
             return
           }
         } catch { /* retry */ }
@@ -155,6 +161,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
         setProgress(null)
         abortControllerRef.current = null
       }
+      runInFlightRef.current = false
     })()
 
     return () => {
@@ -165,6 +172,8 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
 
   const handleSubmit = useCallback(() => {
     if (files.length === 0) return
+    if (runInFlightRef.current) return
+    runInFlightRef.current = true
 
     setError(null)
     setPersonas(null)
@@ -199,6 +208,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
             if (controller.signal.aborted || !mountedRef.current) {
               setProgress(null)
               abortControllerRef.current = null
+              runInFlightRef.current = false
               return
             }
 
@@ -209,6 +219,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
                   setProgress(null)
                   abortControllerRef.current = null
                 }
+                runInFlightRef.current = false
                 return
               }
 
@@ -227,6 +238,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
                   abortControllerRef.current = null
                 }
                 if (onSuccess) onSuccess(update.personas)
+                runInFlightRef.current = false
                 return
               }
 
@@ -235,9 +247,14 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
               }
             }
           }
+          // The stream ended without a terminal update: release the latch.
+          runInFlightRef.current = false
         } else if (id) {
-          // No stream (remote/VPS): the runId effect above polls for the result.
+          // No stream (remote/VPS): the runId effect above polls for the result
+          // and releases the latch when the run settles.
           setRunId(id)
+        } else {
+          runInFlightRef.current = false
         }
       } catch (err) {
         setIsPending(false)
@@ -248,6 +265,7 @@ export function useInterviewPipeline(onSuccess?: (personas: Persona[]) => void) 
           setProgress(null)
           abortControllerRef.current = null
         }
+        runInFlightRef.current = false
       }
     })()
   }, [files, personaCount, onSuccess])

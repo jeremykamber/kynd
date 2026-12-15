@@ -1,6 +1,7 @@
 import type { Metadata } from 'next';
 import Link from 'next/link';
 import { Button } from '@/components/ui/button';
+import { LandingCtaLink } from '@/components/custom/LandingCtaLink';
 import { neutralNames } from '@/data/genderless_names';
 
 /**
@@ -127,7 +128,9 @@ export default function MarketingPage() {
 
             <div className="mt-2 flex flex-col gap-3 sm:flex-row">
               <Button asChild size="lg" className="focus-ring">
-                <Link href="/dashboard">Create your first persona</Link>
+                <LandingCtaLink href="/dashboard" cta="hero">
+                  Create your first persona
+                </LandingCtaLink>
               </Button>
               <Button asChild size="lg" variant="outline" className="focus-ring">
                 <Link href="#how-it-works">See how it works</Link>
@@ -432,7 +435,9 @@ export default function MarketingPage() {
             </p>
             <div className="mt-2">
               <Button asChild size="lg" className="focus-ring">
-                <Link href="/dashboard">Create your first persona</Link>
+                <LandingCtaLink href="/dashboard" cta="footer">
+                  Create your first persona
+                </LandingCtaLink>
               </Button>
             </div>
           </div>

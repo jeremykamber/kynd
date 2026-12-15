@@ -399,7 +399,9 @@ export function DashboardClient() {
                                                     {batch.personas.length} personas ·{' '}
                                                     {batch.source === 'interviews'
                                                         ? 'from interviews'
-                                                        : 'from description'}
+                                                        : batch.source === 'survey'
+                                                            ? 'from survey'
+                                                            : 'from description'}
                                                 </span>
                                             </div>
                                             <span className="text-xs text-muted-foreground shrink-0 font-mono tabular-nums">
@@ -452,7 +454,9 @@ export function DashboardClient() {
                                     {activeBatch.personas.length} personas ·{' '}
                                     {activeBatch.source === 'interviews'
                                         ? 'from interviews'
-                                        : 'Generated from description'}
+                                        : activeBatch.source === 'survey'
+                                            ? 'Generated from survey'
+                                            : 'Generated from description'}
                                     {' · '}
                                     {new Date(activeBatch.createdAt).toLocaleString()}
                                 </p>

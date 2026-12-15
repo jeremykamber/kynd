@@ -24,10 +24,12 @@ import { persist, createJSONStorage } from 'zustand/middleware'
 import { Persona } from '@/domain/entities/Persona'
 import { indexedDBStorage } from '@/infrastructure/services/indexedDBStorage'
 
+export type PersonaRunSource = 'description' | 'interviews' | 'survey'
+
 export interface PersonaBatch {
   id: string
   label: string
-  source: 'description' | 'interviews'
+  source: PersonaRunSource
   transcriptCount?: number
   createdAt: string
   personas: Persona[]
@@ -51,6 +53,13 @@ interface PersonaStoreState {
   batches: PersonaBatch[]
   activeBatchId: string | null
   activeGenerationRunIds: string[]
+  /**
+   * Which pipeline each active run came from, so polling paths that only see
+   * a run id (the toast, the generating page, failure handling) can still tell
+   * a survey run from a description or interview run. Persisted with the run
+   * ids so it survives a reload.
+   */
+  activeGenerationSources: Record<string, PersonaRunSource>
 
   addBatch: (batch: PersonaBatch) => void
   setActiveBatch: (id: string | null) => void
@@ -62,8 +71,8 @@ interface PersonaStoreState {
   insertPersonasAfter: (batchId: string, afterPersonaId: string, personas: Persona[]) => void
   /** Update a specific persona in a batch (for replacing placeholders with real data) */
   updatePersona: (batchId: string, personaId: string, updates: Partial<Persona>) => void
-  /** Track a generation runId for background toast polling */
-  addActiveGeneration: (runId: string) => void
+  /** Track a generation runId for background toast polling, with its source */
+  addActiveGeneration: (runId: string, source?: PersonaRunSource) => void
   removeActiveGeneration: (runId: string) => void
 }
 
@@ -73,6 +82,7 @@ export const usePersonaStore = create<PersonaStoreState>()(
       batches: [],
       activeBatchId: null,
       activeGenerationRunIds: [],
+      activeGenerationSources: {},
 
       addBatch: (batch) =>
         set((state) => ({
@@ -135,17 +145,25 @@ export const usePersonaStore = create<PersonaStoreState>()(
           }),
         })),
 
-      addActiveGeneration: (runId) =>
+      addActiveGeneration: (runId, source) =>
         set((state) => ({
           activeGenerationRunIds: state.activeGenerationRunIds.includes(runId)
             ? state.activeGenerationRunIds
             : [...state.activeGenerationRunIds, runId],
+          activeGenerationSources: source
+            ? { ...state.activeGenerationSources, [runId]: source }
+            : state.activeGenerationSources,
         })),
 
-      removeActiveGeneration: (runId) =>
-        set((state) => ({
-          activeGenerationRunIds: state.activeGenerationRunIds.filter((id) => id !== runId),
-        })),
+      removeActiveGeneration: (runId) => {
+        set((state) => {
+          const { [runId]: _removed, ...rest } = state.activeGenerationSources
+          return {
+            activeGenerationRunIds: state.activeGenerationRunIds.filter((id) => id !== runId),
+            activeGenerationSources: rest,
+          }
+        })
+      },
     }),
     {
       name: 'persona-storage',

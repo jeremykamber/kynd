@@ -101,7 +101,9 @@ export default function GeneratingPage() {
               fallbackLabel:
                 source === 'interviews'
                   ? `${res.personas.length} Personas from Interviews`
-                  : `${res.personas.length} Generated Personas`,
+                  : source === 'survey'
+                    ? `${res.personas.length} Personas from Survey`
+                    : `${res.personas.length} Generated Personas`,
             }).catch((error) => {
               console.error('[GeneratingPage] Failed to save batch:', error)
             })

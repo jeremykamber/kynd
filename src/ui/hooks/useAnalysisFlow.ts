@@ -31,6 +31,7 @@ import { getAnalysisResultAction } from '@/actions/getAnalysisResult'
 import { getProgressAction } from '@/actions/getProgress'
 import { getScreenshotAction } from '@/actions/getScreenshot'
 import { readStreamableValue } from '@ai-sdk/rsc'
+import { track } from '@/lib/funnel'
 import type { AnalysisProgressStep } from '@/domain/entities/ArtifactAnalysis'
 import { useAnalysisStore } from '@/ui/stores/analysisStore'
 import { generateAnalysisName } from '@/domain/entities/ArtifactAnalysis'
@@ -127,6 +128,7 @@ export function useAnalysisFlow(onSuccess?: (analyses: PersonaResponse[], synthe
     })
 
     setIsPending(true)
+    track({ name: 'run_started', source: 'analysis', runId: analysisId, personaCount: personas.length })
     ;(async () => {
       let screenshotPollInterval: ReturnType<typeof setInterval> | null = null
       const clearScreenshotPoll = () => {

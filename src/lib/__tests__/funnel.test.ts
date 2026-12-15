@@ -31,8 +31,14 @@ function collect(): FunnelEvent[] {
 
 beforeEach(() => {
   generateBatchTitleAction.mockResolvedValue({ title: null })
-  usePersonaStore.setState({ batches: [], activeBatchId: null, activeGenerationRunIds: [] })
+  usePersonaStore.setState({
+    batches: [],
+    activeBatchId: null,
+    activeGenerationRunIds: [],
+    activeGenerationSources: {},
+  })
   useAnalysisStore.setState({ analyses: [], dismissedAnalysisIds: [] })
+  localStorage.clear()
 })
 
 afterEach(() => {
@@ -402,5 +408,62 @@ describe('an artifact analysis reports its terminal status once', () => {
     useAnalysisStore.getState().markCancelled('analysis-3')
 
     expect(events).toEqual([])
+  })
+})
+
+describe('cross-tab terminal claim', () => {
+  it('suppresses a second terminal event for the same runId', () => {
+    const events = collect()
+
+    track({ name: 'run_completed', source: 'description', runId: 'run-shared', personaCount: 2 })
+    track({ name: 'run_completed', source: 'description', runId: 'run-shared', personaCount: 2 })
+
+    expect(events).toEqual([
+      { name: 'run_completed', source: 'description', runId: 'run-shared', personaCount: 2 },
+    ])
+  })
+
+  it('suppresses a run_failed that another tab already reported for the same runId', () => {
+    const events = collect()
+
+    track({ name: 'run_failed', source: 'analysis', runId: 'run-fail-shared', reason: 'boom' })
+    track({ name: 'run_failed', source: 'analysis', runId: 'run-fail-shared', reason: 'boom' })
+
+    expect(events).toHaveLength(1)
+  })
+
+  it('still emits a terminal event for a different runId', () => {
+    const events = collect()
+
+    track({ name: 'run_completed', source: 'interviews', runId: 'run-a', personaCount: 1 })
+    track({ name: 'run_completed', source: 'interviews', runId: 'run-b', personaCount: 1 })
+
+    expect(events).toEqual([
+      { name: 'run_completed', source: 'interviews', runId: 'run-a', personaCount: 1 },
+      { name: 'run_completed', source: 'interviews', runId: 'run-b', personaCount: 1 },
+    ])
+  })
+
+  it('still emits when localStorage throws (blocked storage falls back to emitting)', () => {
+    const events = collect()
+    const originalGetItem = localStorage.getItem
+    const originalSetItem = localStorage.setItem
+    localStorage.getItem = () => {
+      throw new Error('storage blocked')
+    }
+    localStorage.setItem = () => {
+      throw new Error('storage blocked')
+    }
+
+    try {
+      track({ name: 'run_completed', source: 'survey', runId: 'run-blocked', personaCount: 1 })
+    } finally {
+      localStorage.getItem = originalGetItem
+      localStorage.setItem = originalSetItem
+    }
+
+    expect(events).toEqual([
+      { name: 'run_completed', source: 'survey', runId: 'run-blocked', personaCount: 1 },
+    ])
   })
 })

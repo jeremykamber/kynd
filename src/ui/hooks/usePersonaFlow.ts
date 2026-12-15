@@ -25,6 +25,7 @@ import { getProgressAction } from '@/actions/getProgress'
 import { usePersonaStore } from '@/ui/stores/personaStore'
 import { readStreamableValue } from '@ai-sdk/rsc'
 import { persistPersonaBatchForRun } from '@/lib/personaRunOutcome'
+import type { PersonaRunSource } from '@/ui/stores/personaStore'
 import { track } from '@/lib/funnel'
 
 export type PersonaProgressStep = 'BRAINSTORMING_PERSONAS' | 'GENERATING_BACKSTORIES' | 'ADDING_BEHAVIORAL_DEPTH' | 'GENERATING_INSIGHTS' | 'DONE' | 'ERROR'
@@ -51,6 +52,12 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
   const [lastCompletedBatchId, setLastCompletedBatchId] = useState<string | null>(null)
   const abortControllerRef = useRef<AbortController | null>(null)
   const mountedRef = useRef(true)
+  // Same-tick double-click latch: React state (`isPending`) is not visible to a
+  // second call before the first re-render, so a synchronous guard is needed.
+  const runInFlightRef = useRef(false)
+  // The source of the run currently being started/polled, so the polling
+  // effect (which only sees `runId`) persists and reports the right source.
+  const runSourceRef = useRef<PersonaRunSource>('description')
 
   useEffect(() => {
     mountedRef.current = true
@@ -64,12 +71,14 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
       abortControllerRef.current.abort()
       abortControllerRef.current = null
     }
+    runInFlightRef.current = false
     setPersonaProgress(null)
     setError('Persona generation cancelled')
     setIsPending(false)
   }, [])
 
   const handleClearProgress = useCallback(() => {
+    runInFlightRef.current = false
     setPersonaProgress(null)
     abortControllerRef.current = null
     setIsPending(false)
@@ -125,6 +134,7 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
               setPersonaProgress(null)
               abortControllerRef.current = null
             }
+            runInFlightRef.current = false
             return
           }
 
@@ -132,7 +142,7 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
             const batch = await persistPersonaBatchForRun({
               runId,
               personas: pollResult.personas,
-              source: 'description',
+              source: runSourceRef.current,
               description: customerProfile,
               fallbackLabel: `"${customerProfile.slice(0, 40)}${customerProfile.length > 40 ? '...' : ''}"`,
             })
@@ -145,6 +155,7 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
               abortControllerRef.current = null
             }
             if (onSuccess) onSuccess(pollResult.personas)
+            runInFlightRef.current = false
             return
           }
         } catch { /* retry */ }
@@ -158,6 +169,7 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
           setPersonaProgress(null)
           abortControllerRef.current = null
         }
+        runInFlightRef.current = false
       }
     })()
 
@@ -167,9 +179,12 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
     }
   }, [runId, customerProfile, onSuccess])
 
-  const handleGeneratePersonas = useCallback((promptOverride?: string) => {
+  const handleGeneratePersonas = useCallback((promptOverride?: string, source: PersonaRunSource = 'description') => {
     const prompt = promptOverride ?? customerProfile
     if (!prompt.trim()) return
+    if (runInFlightRef.current) return
+    runInFlightRef.current = true
+    runSourceRef.current = source
 
     setError(null)
     setRunId(null)
@@ -188,11 +203,11 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
         const id = result.runId as string | undefined
         // After the action, not before: only a run the server accepted has an
         // id, and that id is what joins this event to its run_completed.
-        track({ name: 'run_started', source: 'description', runId: id, personaCount })
+        track({ name: 'run_started', source, runId: id, personaCount })
         setIsPending(false) // core action returned — release loading state
 
         if (id) {
-          usePersonaStore.getState().addActiveGeneration(id)
+          usePersonaStore.getState().addActiveGeneration(id, source)
         }
 
         if (streamData) {
@@ -205,6 +220,7 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
                 setPersonaProgress(null)
                 abortControllerRef.current = null
               }
+              runInFlightRef.current = false
               return
             }
 
@@ -216,7 +232,7 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
               const batch = await persistPersonaBatchForRun({
                 runId: id,
                 personas: update.personas!,
-                source: 'description',
+                source,
                 description: promptOverride || customerProfile,
                 fallbackLabel,
               })
@@ -227,6 +243,7 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
                 abortControllerRef.current = null
               }
               if (onSuccess) onSuccess(update.personas)
+              runInFlightRef.current = false
               return
             }
 
@@ -234,8 +251,15 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
               setPersonaProgress(update as PersonaProgress)
             }
           }
+          // The stream ended without a terminal update: nothing more will settle
+          // this run, so release the latch.
+          runInFlightRef.current = false
         } else if (id) {
+          // Remote run: the polling effect owns settlement and releases the
+          // latch when the run completes, fails, or times out.
           setRunId(id)
+        } else {
+          runInFlightRef.current = false
         }
       } catch (err) {
         setIsPending(false)
@@ -244,6 +268,7 @@ export function usePersonaFlow(onSuccess?: (personas: Persona[]) => void) {
           setPersonaProgress(null)
           abortControllerRef.current = null
         }
+        runInFlightRef.current = false
       }
     })()
   }, [customerProfile, personaCount, onSuccess])

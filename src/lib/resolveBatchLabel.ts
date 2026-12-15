@@ -12,7 +12,7 @@ export async function resolveBatchLabel(
     fallback: string,
     personas: Persona[],
     context: {
-        source?: 'description' | 'interviews';
+        source?: 'description' | 'interviews' | 'survey';
         description?: string;
         transcriptCount?: number;
     } = {},

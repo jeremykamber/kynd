@@ -32,7 +32,7 @@ export function SetupView({ personaFlow, onBack }: SetupViewProps) {
 
   const handleSurveySubmit = (survey: PersonaSurvey) => {
     const prompt = surveyToPrompt(survey)
-    personaFlow.handleGeneratePersonas(prompt)
+    personaFlow.handleGeneratePersonas(prompt, 'survey')
   }
 
   const personaCountField = (

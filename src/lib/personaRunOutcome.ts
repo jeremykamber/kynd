@@ -1,6 +1,6 @@
 import type { Persona } from '@/domain/entities/Persona'
 import { resolveBatchLabel } from '@/lib/resolveBatchLabel'
-import { usePersonaStore, type PersonaBatch } from '@/ui/stores/personaStore'
+import { usePersonaStore, type PersonaBatch, type PersonaRunSource } from '@/ui/stores/personaStore'
 import { track } from '@/lib/funnel'
 
 /**
@@ -32,17 +32,22 @@ import { track } from '@/lib/funnel'
 const namingInFlight = new Set<string>()
 
 /**
- * `pt-` runs were started from a description; everything else comes from the
- * interview pipeline. Run-id prefixes are the only thing that distinguishes
- * them in the polling paths, which see a run id but not a form.
+ * Which pipeline produced a run. Polling paths only see a run id, so the
+ * source registered when the run started (in `personaStore`) wins; when no
+ * source was registered (an older stored run, a test id), the run-id prefix is
+ * the fallback: `pt-` runs came from a description, anything else not
+ * registered is an interview run.
  */
-export const sourceOf = (runId: string): 'description' | 'interviews' =>
-    runId.startsWith('pt-') ? 'description' : 'interviews'
+export const sourceOf = (runId: string): PersonaRunSource => {
+    const registered = usePersonaStore.getState().activeGenerationSources?.[runId]
+    if (registered) return registered
+    return runId.startsWith('pt-') ? 'description' : 'interviews'
+}
 
 export interface PersonaRunOutcome {
     runId?: string
     personas: Persona[]
-    source: 'description' | 'interviews'
+    source: PersonaRunSource
     /** Used when the model returns no title, or when naming fails. */
     fallbackLabel: string
     /** Shapes the model's title; the setup flow passes the user's brief. */
@@ -101,7 +106,12 @@ export function recordFailedPersonaBatch(runId: string, error: string | undefine
     const source = sourceOf(runId)
     usePersonaStore.getState().addBatch({
         id: `batch-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 7)}`,
-        label: source === 'interviews' ? 'Personas from interviews' : 'Generated personas',
+        label:
+            source === 'interviews'
+                ? 'Personas from interviews'
+                : source === 'survey'
+                    ? 'Personas from survey'
+                    : 'Generated personas',
         source,
         createdAt: new Date().toISOString(),
         personas: [],

@@ -108,7 +108,9 @@ export function PersonaProgressToaster() {
                   fallbackLabel:
                     source === 'interviews'
                       ? `${personaCount} Personas from Interviews`
-                      : `${personaCount} Generated Personas`,
+                      : source === 'survey'
+                        ? `${personaCount} Personas from Survey`
+                        : `${personaCount} Generated Personas`,
                 })
               }
             } catch (error) {

@@ -19,7 +19,13 @@ const persona = (id: string): Persona => ({ id, name: id, personas: undefined } 
 beforeEach(() => {
   generateBatchTitleAction.mockClear()
   generateBatchTitleAction.mockResolvedValue({ title: null })
-  usePersonaStore.setState({ batches: [], activeBatchId: null, activeGenerationRunIds: [] })
+  usePersonaStore.setState({
+    batches: [],
+    activeBatchId: null,
+    activeGenerationRunIds: [],
+    activeGenerationSources: {},
+  })
+  localStorage.clear()
 })
 
 afterEach(() => {
@@ -146,8 +152,16 @@ describe('recordFailedPersonaBatch', () => {
 })
 
 describe('sourceOf', () => {
-  it('reads the pipeline from the run id prefix', () => {
+  it('reads the pipeline from the run id prefix when no source was registered', () => {
     expect(sourceOf('pt-abc')).toBe('description')
     expect(sourceOf('pi-abc')).toBe('interviews')
+  })
+
+  it('prefers the source registered for the run, so a survey run is a survey run', () => {
+    // A survey run is minted with a `persona-` id, which the prefix rule alone
+    // would misread as an interview run.
+    usePersonaStore.getState().addActiveGeneration('persona-survey-9', 'survey')
+
+    expect(sourceOf('persona-survey-9')).toBe('survey')
   })
 })

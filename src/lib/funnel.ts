@@ -37,9 +37,31 @@ export function setAnalyticsProvider(next: AnalyticsPort | null): void {
   provider = next
 }
 
+/**
+ * Cross-tab guard for terminal events: one run settles once across all tabs.
+ *
+ * A run can reach its terminal state in two open tabs at the same time (both
+ * poll the same runId). The first tab to claim the run's localStorage key
+ * emits; the second sees the claim and stays silent. A blocked or throwing
+ * localStorage falls back to emitting, which is the behavior before the guard.
+ */
+function claimTerminalRun(event: FunnelEvent): boolean {
+  if (event.name !== 'run_completed' && event.name !== 'run_failed') return true
+  if (!event.runId) return true
+  try {
+    const key = `kynd.analytics.terminal.${event.runId}`
+    if (localStorage.getItem(key)) return false
+    localStorage.setItem(key, new Date().toISOString())
+    return true
+  } catch {
+    return true
+  }
+}
+
 /** Records one funnel event. A no-op when no provider is configured. */
 export function track(event: FunnelEvent): void {
   try {
+    if (!claimTerminalRun(event)) return
     resolveProvider()?.track(event)
   } catch {
     // A provider that throws is a bug in the provider; the caller keeps going.

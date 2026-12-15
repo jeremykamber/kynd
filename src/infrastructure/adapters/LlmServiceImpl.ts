@@ -175,7 +175,7 @@ export class LlmServiceImpl implements LlmServicePort {
     async generateBatchTitle(
         personas: Persona[],
         context: {
-            source?: 'description' | 'interviews';
+            source?: 'description' | 'interviews' | 'survey';
             description?: string;
             transcriptCount?: number;
         } = {},
@@ -192,9 +192,13 @@ export class LlmServiceImpl implements LlmServicePort {
         const sourceLine =
             context.source === "interviews"
                 ? `Derived from ${context.transcriptCount ?? personas.length} interview transcript(s).`
-                : context.description
-                    ? `Based on the description: ${context.description.slice(0, 300)}`
-                    : "Generated from a persona description.";
+                : context.source === "survey"
+                    ? context.description
+                        ? `Derived from a guided audience survey: ${context.description.slice(0, 300)}`
+                        : "Derived from a guided audience survey."
+                    : context.description
+                        ? `Based on the description: ${context.description.slice(0, 300)}`
+                        : "Generated from a persona description.";
 
         const instruction = [
             "You are naming a batch of AI user-test personas.",

@@ -53,6 +53,7 @@ describe("usePersonaFlow (ICP screen)", () => {
       batches: [],
       activeBatchId: null,
       activeGenerationRunIds: [],
+      activeGenerationSources: {},
     });
   });
 
@@ -98,5 +99,72 @@ describe("usePersonaFlow (ICP screen)", () => {
     expect(batch.personas).toEqual([strategyPersona]);
     expect(result.current.personas).toEqual([strategyPersona]);
     expect(result.current.lastCompletedBatchId).toBe(batch.id);
+  });
+
+  it("ignores a same-tick second call, so a double-click starts one run", async () => {
+    // A pending promise keeps the first call in flight while the second fires.
+    let resolveAction: (value: unknown) => void = () => {};
+    mockGeneratePersonasAction.mockImplementation(
+      () =>
+        new Promise((resolve) => {
+          resolveAction = resolve;
+        }),
+    );
+
+    const { result } = renderHook(() => usePersonaFlow());
+
+    await act(async () => {
+      result.current.setCustomerProfile("B2B SaaS founders");
+    });
+
+    await act(async () => {
+      // Two synchronous calls before React re-renders: `isPending` is false for
+      // both, so only the synchronous latch can stop the second.
+      result.current.handleGeneratePersonas();
+      result.current.handleGeneratePersonas();
+    });
+
+    expect(mockGeneratePersonasAction).toHaveBeenCalledTimes(1);
+
+    // Release the pending run so the hook settles.
+    await act(async () => {
+      resolveAction({ runId: "run-dbl", streamData: undefined });
+    });
+  });
+
+  it("carries the survey source through run_started, active run tracking and the batch", async () => {
+    const { track } = await import("@/lib/funnel");
+    const events: unknown[] = [];
+    const funnel = await import("@/lib/funnel");
+    funnel.setAnalyticsProvider({ track: (e) => void events.push(e) });
+
+    mockGeneratePersonasAction.mockResolvedValue({
+      runId: "persona-survey-1",
+      streamData: (async function* () {
+        yield { step: "DONE", personas: [strategyPersona] };
+      })(),
+    });
+
+    const { result } = renderHook(() => usePersonaFlow());
+    await act(async () => {
+      result.current.handleGeneratePersonas("Target audience: founders", "survey");
+    });
+
+    await act(async () => {
+      await vi.waitFor(() => {
+        expect(usePersonaStore.getState().batches).toHaveLength(1);
+      });
+    });
+
+    expect(events).toContainEqual(
+      expect.objectContaining({ name: "run_started", source: "survey", runId: "persona-survey-1" }),
+    );
+    expect(events).toContainEqual(
+      expect.objectContaining({ name: "run_completed", source: "survey", runId: "persona-survey-1" }),
+    );
+    expect(usePersonaStore.getState().batches[0].source).toBe("survey");
+    expect(track).toBeTypeOf("function");
+    funnel.setAnalyticsProvider(null);
+    localStorage.clear();
   });
 });

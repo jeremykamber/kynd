@@ -11,7 +11,7 @@ import { LlmServiceImpl } from "@/infrastructure/adapters/LlmServiceImpl";
 export async function generateBatchTitleAction(
     personas: Persona[],
     context: {
-        source?: 'description' | 'interviews';
+        source?: 'description' | 'interviews' | 'survey';
         description?: string;
         transcriptCount?: number;
     } = {},
