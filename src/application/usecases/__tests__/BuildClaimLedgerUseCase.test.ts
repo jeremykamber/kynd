@@ -69,6 +69,63 @@ describe("BuildClaimLedgerUseCase", () => {
     expect(verify).toHaveBeenCalledTimes(2);
   });
 
+  it("retries when the support gate omits a claim id", async () => {
+    const verify = vi
+      .fn()
+      .mockResolvedValueOnce([
+        { claimId: "p-1:0", level: "support", reason: "The quote supports the observation." },
+      ])
+      .mockResolvedValueOnce([
+        { claimId: "p-1:0", level: "support", reason: "The quote supports the observation." },
+        { claimId: "p-1:1", level: "support", reason: "The quote supports the second observation." },
+      ]);
+    const twoClaims = response({
+      claims: [
+        response().claims![0],
+        {
+          id: "p-1:1",
+          personaId: "p-1",
+          topic: "pricing visibility",
+          observation: "The price is hidden.",
+          stance: "opposes",
+          quote: "I opened the pricing page and nearly choked.",
+        },
+      ],
+    });
+    const cluster = vi.fn().mockResolvedValue([
+      { topic: "pricing", claimIds: ["p-1:0", "p-1:1"] },
+    ]);
+
+    const ledger = await new BuildClaimLedgerUseCase(
+      port({ verifyClaimSupport: verify, clusterClaims: cluster }),
+    ).execute([twoClaims]);
+
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(ledger.rejectedClaims.some((r) => r.reason.includes("No support result"))).toBe(false);
+  });
+
+  it("splits large claim sets into support-gate batches", async () => {
+    const claims = Array.from({ length: 9 }, (_, i) => ({
+      id: `p-1:${i}`,
+      personaId: "p-1",
+      topic: `topic ${i}`,
+      observation: `Observation ${i}.`,
+      stance: "opposes" as const,
+      quote: "I opened the pricing page and nearly choked.",
+    }));
+    const verify = vi.fn().mockImplementation(async (batch: Array<{ claimId: string }>) =>
+      batch.map((claim) => ({ claimId: claim.claimId, level: "support", reason: "ok" })),
+    );
+
+    await new BuildClaimLedgerUseCase(port({ verifyClaimSupport: verify })).execute([
+      response({ claims }),
+    ]);
+
+    expect(verify).toHaveBeenCalledTimes(2);
+    expect(verify.mock.calls[0][0]).toHaveLength(8);
+    expect(verify.mock.calls[1][0]).toHaveLength(1);
+  });
+
   it("falls back to one-claim groups when clustering fails twice", async () => {
     const cluster = vi.fn().mockRejectedValue(new Error("provider down"));
     const ledger = await new BuildClaimLedgerUseCase(port({ clusterClaims: cluster })).execute([
