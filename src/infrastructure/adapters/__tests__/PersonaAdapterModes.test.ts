@@ -372,6 +372,36 @@ describe("PersonaAdapter dual-mode generation", () => {
       expect(mockStreamText).toHaveBeenCalledTimes(3);
     })
 
+    it("retries a dropped model stream without consuming a validation attempt", async () => {
+      const timeoutSpy = vi
+        .spyOn(globalThis, "setTimeout")
+        .mockImplementation(((fn: TimerHandler) => {
+          if (typeof fn === "function") fn();
+          return 0 as unknown as ReturnType<typeof setTimeout>;
+        }) as unknown as typeof setTimeout);
+      try {
+        const dropped = Object.assign(new Error("terminated"), {
+          cause: { code: "UND_ERR_SOCKET" },
+        });
+        mockStreamText
+          .mockReturnValueOnce({ output: Promise.reject(dropped) })
+          .mockReturnValueOnce({ output: Promise.resolve(researchProfile) });
+        const llm = createMockLlmService();
+        mockBackstories(llm);
+        const adapter = new PersonaAdapter(llm);
+
+        const personas = await adapter.generateResearchPersonas({
+          count: 1,
+          personaDescription: RESEARCH_INPUT,
+        });
+
+        expect(personas).toHaveLength(1);
+        expect(mockStreamText).toHaveBeenCalledTimes(2);
+      } finally {
+        timeoutSpy.mockRestore();
+      }
+    });
+
     it("throws on count mismatch after retries", async () => {
       stubStructuredOutput([{ age: 30 }], 3);
       const adapter = new PersonaAdapter(createMockLlmService());

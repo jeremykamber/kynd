@@ -480,7 +480,15 @@ export class PersonaAdapter {
     // over-corrects on the retry and drops attributeConfidence (coverage
     // nudge). A third attempt absorbs that chain; it only costs an extra call
     // on failure paths. Non-verbatim wording never retries.
-    const attempts = 3;
+    // Three validation attempts absorb a chain of client-side rule failures.
+    // A dropped upstream stream (socket closed mid-response) does not count
+    // against those: it gets its own small budget with backoff so a transient
+    // provider failure does not exhaust the retries before the model answers.
+    const validationAttempts = 3;
+    const maxTransportRetries = 3;
+    const attempts = validationAttempts + maxTransportRetries;
+    let validationFailures = 0;
+    let transportRetries = 0;
     let lastError: unknown;
     // Which client-side rule the previous attempt violated, plus the failing
     // detail; the retry nudge is built from this so it names the actual
@@ -504,6 +512,7 @@ export class PersonaAdapter {
           prompt: user + retryNudge,
           temperature,
         });
+        // SAFETY: Output.array(schema) validates each element against the schema before resolving.
         const records = (await output) as unknown as Record<string, unknown>[];
         if (records.length < expectedCount) {
           throw new Error(
@@ -600,10 +609,44 @@ export class PersonaAdapter {
         return slice;
       } catch (err) {
         lastError = err;
-        console.warn(`[PersonaAdapter] [${context}] Attempt ${attempt}/${attempts} failed: ${(err as Error).message}`);
+        const message = (err as Error).message;
+        if (PersonaAdapter.isTransportStreamError(err) && transportRetries < maxTransportRetries) {
+          transportRetries++;
+          const waitMs = Math.min(1500 * transportRetries, 6000) + Math.floor(Math.random() * 500);
+          console.warn(
+            `[PersonaAdapter] [${context}] Attempt ${attempt}/${attempts} transport failure: ${message}; retrying in ${waitMs}ms (transport retry ${transportRetries}/${maxTransportRetries})`,
+          );
+          await new Promise((resolve) => setTimeout(resolve, waitMs));
+          continue;
+        }
+        validationFailures++;
+        console.warn(`[PersonaAdapter] [${context}] Attempt ${attempt}/${attempts} failed: ${message}`);
+        if (validationFailures >= validationAttempts) break;
       }
     }
+    if (lastError && PersonaAdapter.isTransportStreamError(lastError)) {
+      throw new Error("The model connection dropped while generating personas. Please try again.");
+    }
     throw lastError;
+  }
+
+  /**
+   * True when the model call died at the transport layer (socket closed,
+   * connection reset, fetch abort) rather than failing a response rule. These
+   * are safe to retry: no partial persona array was accepted.
+   */
+  private static isTransportStreamError(error: unknown): boolean {
+    const e = error as {
+      name?: string;
+      message?: string;
+      code?: string;
+      cause?: { name?: string; message?: string; code?: string };
+    } | null;
+    const code = e?.code ?? e?.cause?.code ?? "";
+    const message = `${e?.message ?? ""} ${e?.cause?.message ?? ""}`.toLowerCase();
+    if (["UND_ERR_SOCKET", "ECONNRESET", "ETIMEDOUT", "EPIPE"].includes(code)) return true;
+    if (e?.name === "AbortError" || e?.name === "TimeoutError" || e?.cause?.name === "AbortError") return true;
+    return message.includes("terminated") || message.includes("socket") || message.includes("fetch failed");
   }
 
   /**
@@ -707,7 +750,7 @@ Return ONLY valid JSON without explanatory text or markdown code blocks.`;
           `Persona count mismatch: expected ${personaCount}, got ${parsed.length}. The generation will be retried automatically.`
         );
       }
-      personas.forEach((p: any, i: number) => {
+      personas.forEach((p: Record<string, unknown>, i: number) => {
         console.log(`[PersonaAdapter] Persona ${i + 1}:`, JSON.stringify({
           name: p.name,
           occupation: p.occupation,
