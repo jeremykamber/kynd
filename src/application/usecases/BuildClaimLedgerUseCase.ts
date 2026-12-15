@@ -28,14 +28,53 @@ function toLedgerResponse(response: PersonaResponse): LedgerResponse {
 
 /**
  * Builds the supported claim ledger after every persona has settled. The
- * support gate and clustering run as two batch calls; code owns the counts.
+ * support gate runs in small batches (so one long result list cannot omit the
+ * later personas) and clustering runs as one call; code owns the counts.
  *
  * Failure boundaries:
  * - support gate: one retry, then throw `ClaimSupportUnavailableError`;
  * - clustering: one retry, then each claim becomes its own group.
  */
+/** Small batches keep the model from truncating its result list. */
+const SUPPORT_BATCH_SIZE = 8;
+
 export class BuildClaimLedgerUseCase {
   constructor(private readonly llmService: LlmServicePort) {}
+
+  private async verifyBatchWithCoverage(
+    batch: Array<{ claimId: string; observation: string; quote: string }>,
+    runId?: string,
+  ): Promise<ClaimSupport[]> {
+    const results = await this.llmService.verifyClaimSupport(batch, { runId });
+    const expected = new Set(batch.map((claim) => claim.claimId));
+    const returned = new Set(results.map((result) => result.claimId));
+    const missing = [...expected].filter((id) => !returned.has(id));
+    if (missing.length > 0) {
+      throw new Error(
+        `Claim support gate omitted ${missing.length} of ${batch.length} claim(s): ${missing.join(", ")}`,
+      );
+    }
+    return results;
+  }
+
+  private async verifyBatchWithRetry(
+    batch: Array<{ claimId: string; observation: string; quote: string }>,
+    runId?: string,
+  ): Promise<ClaimSupport[]> {
+    try {
+      return await this.verifyBatchWithCoverage(batch, runId);
+    } catch {
+      // One retry is the documented allowance. A transient provider failure
+      // or a truncated result list must not silently downgrade claims.
+      try {
+        return await this.verifyBatchWithCoverage(batch, runId);
+      } catch (error) {
+        throw new ClaimSupportUnavailableError(
+          `The claim support gate failed after one retry: ${(error as Error).message}`,
+        );
+      }
+    }
+  }
 
   async execute(
     completedResponses: PersonaResponse[],
@@ -47,25 +86,16 @@ export class BuildClaimLedgerUseCase {
     const failedCount = options.failedCount ?? 0;
     const totalPersonaCount = options.totalPersonaCount ?? completedResponses.length;
 
-    let supports: ClaimSupport[] = [];
+    const supports: ClaimSupport[] = [];
     if (claims.length > 0) {
-      const batch = claims.map((claim) => ({
+      const batchClaims = claims.map((claim) => ({
         claimId: claim.id,
         observation: claim.observation,
         quote: claim.quote,
       }));
-      try {
-        supports = await this.llmService.verifyClaimSupport(batch, { runId: options.runId });
-      } catch {
-        // One retry is the documented allowance. A transient provider failure
-        // must not silently downgrade claims to unsupported.
-        try {
-          supports = await this.llmService.verifyClaimSupport(batch, { runId: options.runId });
-        } catch (error) {
-          throw new ClaimSupportUnavailableError(
-            `The claim support gate failed after one retry: ${(error as Error).message}`,
-          );
-        }
+      for (let start = 0; start < batchClaims.length; start += SUPPORT_BATCH_SIZE) {
+        const batch = batchClaims.slice(start, start + SUPPORT_BATCH_SIZE);
+        supports.push(...await this.verifyBatchWithRetry(batch, options.runId));
       }
     }
 
